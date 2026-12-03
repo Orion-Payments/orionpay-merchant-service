@@ -3,6 +3,7 @@ package orionpay.merchant.domain.service;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -54,7 +55,7 @@ class WithdrawMoneyUseCaseTest {
     void setUp() {
         merchantId = UUID.randomUUID();
         idempotencyKey = "key-123";
-        request = new WithdrawRequest(merchantId, new BigDecimal("100.00"), "pix-key-123");
+        request = new WithdrawRequest(new BigDecimal("100.00"), "pix-key-123");
     }
 
     @Test
@@ -77,11 +78,37 @@ class WithdrawMoneyUseCaseTest {
         when(paymentService.processPixPayout("pix-key-123", request.amount())).thenReturn(true);
 
         // Act
-        useCase.execute(request, idempotencyKey);
+        useCase.execute(merchantId, request, idempotencyKey);
 
         // Assert
         verify(paymentService).processPixPayout("pix-key-123", request.amount());
         verify(idempotencyService).saveSuccess(eq(idempotencyKey), anyString());
+    }
+
+    @Test
+    void shouldDebitAndCreatePayoutForGivenMerchant_WhenWithdrawSucceeds() {
+        // Given: o merchantId recebido pelo caso de uso (vindo do token) é a única fonte do lojista (SEC-01)
+        UUID otherMerchant = UUID.randomUUID();
+        when(idempotencyService.checkAndLock(idempotencyKey)).thenReturn(null);
+        when(ledgerRepository.deductBalanceAtomic(merchantId, request.amount())).thenReturn(1);
+        LedgerAccount account = LedgerAccount.create(UUID.randomUUID(), merchantId, "ACC", new BigDecimal("1000.00"));
+        when(ledgerRepository.findByMerchantId(merchantId)).thenReturn(Optional.of(account));
+        when(payoutRepository.save(any())).thenAnswer(inv -> {
+            PayoutEntity saved = inv.getArgument(0);
+            saved.setId(UUID.randomUUID());
+            return saved;
+        });
+        when(paymentService.processPixPayout("pix-key-123", request.amount())).thenReturn(true);
+        ArgumentCaptor<PayoutEntity> payoutCaptor = ArgumentCaptor.forClass(PayoutEntity.class);
+
+        // When
+        useCase.execute(merchantId, request, idempotencyKey);
+
+        // Then
+        verify(ledgerRepository).deductBalanceAtomic(merchantId, request.amount());
+        verify(ledgerRepository, never()).deductBalanceAtomic(eq(otherMerchant), any());
+        verify(payoutRepository, atLeastOnce()).save(payoutCaptor.capture());
+        assertThat(payoutCaptor.getAllValues()).allSatisfy(p -> assertThat(p.getMerchantId()).isEqualTo(merchantId));
     }
 
     @Test
@@ -93,7 +120,7 @@ class WithdrawMoneyUseCaseTest {
         when(idempotencyService.checkAndLock(idempotencyKey)).thenReturn(result);
 
         // Act & Assert
-        IdempotencyException ex = assertThrows(IdempotencyException.class, () -> useCase.execute(request, idempotencyKey));
+        IdempotencyException ex = assertThrows(IdempotencyException.class, () -> useCase.execute(merchantId, request, idempotencyKey));
         assertThat(ex.getMessage()).isEqualTo("Erro anterior");
     }
 
@@ -102,7 +129,7 @@ class WithdrawMoneyUseCaseTest {
         when(payoutRepository.existsByMerchantIdAndStatusIn(merchantId, List.of(PayoutEntity.PayoutStatus.PENDING, PayoutEntity.PayoutStatus.WAITING_BANK_CONFIRMATION)))
                 .thenReturn(true);
 
-        DomainException ex = assertThrows(DomainException.class, () -> useCase.execute(request, idempotencyKey));
+        DomainException ex = assertThrows(DomainException.class, () -> useCase.execute(merchantId, request, idempotencyKey));
         assertThat(ex.getMessage()).isEqualTo("Existe um saque em andamento.");
     }
 
@@ -113,7 +140,7 @@ class WithdrawMoneyUseCaseTest {
         when(idempotencyService.checkAndLock(idempotencyKey)).thenReturn(null);
         when(ledgerRepository.deductBalanceAtomic(merchantId, request.amount())).thenReturn(0);
 
-        assertThrows(InsufficientFundsException.class, () -> useCase.execute(request, idempotencyKey));
+        assertThrows(InsufficientFundsException.class, () -> useCase.execute(merchantId, request, idempotencyKey));
         verify(idempotencyService).saveError(eq(idempotencyKey), anyString());
     }
 
@@ -136,7 +163,7 @@ class WithdrawMoneyUseCaseTest {
         
         when(paymentService.processPixPayout("pix-key-123", request.amount())).thenReturn(false);
 
-        DomainException ex = assertThrows(DomainException.class, () -> useCase.execute(request, idempotencyKey));
+        DomainException ex = assertThrows(DomainException.class, () -> useCase.execute(merchantId, request, idempotencyKey));
         assertThat(ex.getMessage()).isEqualTo("O banco recusou o pagamento.");
         verify(idempotencyService, atLeastOnce()).saveError(eq(idempotencyKey), eq("O banco recusou o pagamento."));
     }
@@ -159,7 +186,7 @@ class WithdrawMoneyUseCaseTest {
         
         when(paymentService.processPixPayout("pix-key-123", request.amount())).thenThrow(new RuntimeException(new SocketTimeoutException("Read timed out")));
 
-        assertThrows(PayoutPendingException.class, () -> useCase.execute(request, idempotencyKey));
+        assertThrows(PayoutPendingException.class, () -> useCase.execute(merchantId, request, idempotencyKey));
         assertThat(payout.getStatus()).isEqualTo(PayoutEntity.PayoutStatus.WAITING_BANK_CONFIRMATION);
     }
 }

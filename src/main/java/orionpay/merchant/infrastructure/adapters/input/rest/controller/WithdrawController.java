@@ -1,5 +1,6 @@
 package orionpay.merchant.infrastructure.adapters.input.rest.controller;
 
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
@@ -30,12 +31,13 @@ public class WithdrawController {
 
     @PostMapping
     public ResponseEntity<Map<String, String>> requestWithdraw(
-            @RequestBody WithdrawRequest request,
+            @Valid @RequestBody WithdrawRequest request,
             @RequestHeader("X-Idempotency-Key") String idempotencyKey
     ) {
+        // SEC-01: o lojista vem sempre do token, nunca do corpo.
         UUID merchantId = securityContextService.getCurrentMerchantId();
         try {
-            withdrawUseCase.execute(request, idempotencyKey);
+            withdrawUseCase.execute(merchantId, request, idempotencyKey);
             return ResponseEntity.ok(Map.of("message", "Saque realizado com sucesso."));
             
         } catch (PayoutPendingException e) {

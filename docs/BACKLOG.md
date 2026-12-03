@@ -15,8 +15,9 @@ Regra geral: o `merchantId` vem **sempre do token JWT** (`SecurityContextService
 - **Problema:** `WithdrawController.java:36` lê o `merchantId` do token e o ignora. `WithdrawMoneyUseCase` usa `request.merchantId()`, então um lojista consegue sacar o saldo de outro.
 - **O que fazer:** remover `merchantId` de `WithdrawRequest`, mudar a assinatura para `execute(UUID merchantId, WithdrawRequest, String idempotencyKey)` e passar o id do token. Adicionar `@Valid` no `@RequestBody`.
 - **Critérios de aceite:**
-  - [ ] Teste de controller: lojista A autenticado envia payload com o id de B → o débito ocorre na conta de A (ou 4xx), nunca na de B.
-  - [ ] `WithdrawRequest` sem o campo `merchantId`; a collection do Postman foi atualizada.
+  - [x] Teste de controller: lojista A autenticado envia payload com o id de B → o débito ocorre na conta de A (ou 4xx), nunca na de B. (`MerchantOwnershipSecurityTest`, `WithdrawMoneyUseCaseTest`)
+  - [x] `WithdrawRequest` sem o campo `merchantId`; a collection do Postman foi atualizada.
+  - [ ] Pendente: teste de integração (Testcontainers) conferindo que o saldo de B não muda (BLD-05).
 
 ### SEC-02 · Autorização de transação usa `merchantId` do corpo · P0 · M
 - **Problema:** `POST /transactions/authorize` aceita qualquer `merchantId`.
@@ -34,8 +35,8 @@ Regra geral: o `merchantId` vem **sempre do token JWT** (`SecurityContextService
   - `POST /dashboard/{merchantId}/rebuild-summary`
 - **O que fazer:** criar um helper único, por exemplo `SecurityContextService.assertOwnership(UUID)` ou um `@PreAuthorize("@ownership.check(#id)")`, e aplicar em todos esses endpoints. Restringir `rebuild-summary` a `ROLE_ADMIN`. Unificar a regra que hoje está duplicada à mão no `DashboardController.getSummary`.
 - **Critérios de aceite:**
-  - [ ] Um teste de 403 por endpoint (token de A, URL com o id de B).
-  - [ ] `ROLE_ADMIN` continua acessando qualquer lojista, se essa for a regra de negócio (confirmar com o PO).
+  - [x] Um teste de 403 por endpoint (token de A, URL com o id de B). (`MerchantOwnershipSecurityTest`, via `SecurityContextService.assertCanAccessMerchant`)
+  - [x] ~~`ROLE_ADMIN` continua acessando qualquer lojista~~ Decisão (2026-12-02): o admin **não** acessa este serviço; o controle dele fica no app de backoffice. `/api/v1/**` exige `ROLE_MERCHANT` no `SecurityConfig` e o `rebuild-summary` foi removido.
 
 ### SEC-04 · Detalhe de liquidação sem verificação de dono · P0 · P
 - **Problema:** `GET /merchants/agenda/{settlementId}/detail` devolve o detalhe de qualquer liquidação.

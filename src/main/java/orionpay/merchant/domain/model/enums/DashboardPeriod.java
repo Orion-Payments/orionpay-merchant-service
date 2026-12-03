@@ -47,9 +47,30 @@ public enum DashboardPeriod {
 
     public record PeriodRange(LocalDate startCurrent, LocalDate endCurrent, LocalDate startPrev, LocalDate endPrev) {}
 
+    /**
+     * Aceita o nome do enum (ex.: MES_ATUAL) e os valores usados pelo frontend
+     * (today, yesterday, month, last30). Valor ausente ou desconhecido cai em HOJE.
+     */
     public static DashboardPeriod fromString(String value) {
+        if (value == null) {
+            return HOJE;
+        }
+        String normalized = value.trim().toLowerCase();
+        switch (normalized) {
+            case "today":
+                return HOJE;
+            case "yesterday":
+                return ONTEM;
+            case "month":
+                return MES_ATUAL;
+            case "last30":
+            case "30d":
+                return ULTIMOS_30_DIAS;
+            default:
+                break;
+        }
         for (DashboardPeriod period : values()) {
-            if (period.name().equalsIgnoreCase(value)) {
+            if (period.name().equalsIgnoreCase(normalized)) {
                 return period;
             }
         }
