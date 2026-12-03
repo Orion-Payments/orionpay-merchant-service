@@ -7,20 +7,15 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import orionpay.merchant.domain.excepion.DomainException;
-import orionpay.merchant.domain.model.LedgerAccount;
-import orionpay.merchant.domain.model.enums.SettlementStatus;
-import orionpay.merchant.infrastructure.adapters.input.rest.dto.AnticipationRequest;
 import orionpay.merchant.infrastructure.adapters.input.rest.dto.AnticipationResponse;
 import orionpay.merchant.infrastructure.adapters.output.persistence.entity.PricingEntity;
 import orionpay.merchant.infrastructure.adapters.output.persistence.entity.SettlementEntryEntity;
 import orionpay.merchant.infrastructure.adapters.output.persistence.reposittory.JpaPricingRepository;
 import orionpay.merchant.infrastructure.adapters.output.persistence.reposittory.JpaSettlementEntryRepository;
-import orionpay.merchant.infrastructure.adapters.output.persistence.reposittory.LedgerRepository;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -35,8 +30,6 @@ class AnticipationServiceTest {
     private JpaSettlementEntryRepository settlementRepository;
     @Mock
     private JpaPricingRepository pricingRepository;
-    @Mock
-    private LedgerRepository ledgerRepository;
 
     @InjectMocks
     private AnticipationService service;
@@ -91,31 +84,23 @@ class AnticipationServiceTest {
     }
 
     @Test
-    void executeAnticipation_ShouldProcessAndCreditAccount() {
+    void shouldShowSameCostAsExecution_WhenSimulatingAnticipation() {
+        // Given: mesmo cenário do PrepaymentUseCaseTest: R$ 1.000,00, 30 dias, 2,5% a.m. → custo R$ 25,00
         PricingEntity pricing = new PricingEntity();
-        pricing.setAnticipationFee(new BigDecimal("3.00"));
-        
-        UUID settlementId = UUID.randomUUID();
+        pricing.setAnticipationFee(new BigDecimal("2.5"));
         SettlementEntryEntity entry = new SettlementEntryEntity();
-        entry.setId(settlementId);
-        entry.setExpectedSettlementDate(LocalDateTime.now().plusDays(30));
-        entry.setNetAmount(new BigDecimal("100.00"));
-        entry.setAnticipated(false);
-
-        AnticipationRequest request = new AnticipationRequest(List.of(settlementId));
-
-        LedgerAccount account = LedgerAccount.create(UUID.randomUUID(), merchantId, "123", BigDecimal.ZERO);
-
+        entry.setId(UUID.randomUUID());
+        entry.setAmount(new BigDecimal("1030.00"));
+        entry.setNetAmount(new BigDecimal("1000.00"));
+        entry.setExpectedSettlementDate(java.time.LocalDate.now().plusDays(30).atStartOfDay());
         when(pricingRepository.findByMerchantId(merchantId)).thenReturn(List.of(pricing));
-        when(settlementRepository.findById(settlementId)).thenReturn(Optional.of(entry));
-        when(ledgerRepository.findByMerchantId(merchantId)).thenReturn(Optional.of(account));
+        when(settlementRepository.findAvailableForAnticipation(merchantId)).thenReturn(List.of(entry));
 
-        service.executeAnticipation(merchantId, request);
+        // When
+        AnticipationResponse response = service.getAvailableSettlements(merchantId);
 
-        assertThat(entry.getAnticipated()).isTrue();
-        assertThat(entry.getStatus()).isEqualTo(SettlementStatus.ANTICIPATED);
-        verify(settlementRepository).save(entry);
-        verify(ledgerRepository).saveAccount(account);
-        verify(ledgerRepository).saveEntry(eq(account), any(), any(), anyString(), any(), any());
+        // Then
+        assertThat(response.getItems().get(0).getAnticipationCost()).isEqualByComparingTo("25.00");
+        assertThat(response.getTotalNetToReceive()).isEqualByComparingTo("975.00");
     }
 }

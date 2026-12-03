@@ -20,7 +20,7 @@ O saldo (`ledger_account.balance` e os `ledger_entry`) representa **só dinheiro
 |---|---|---|
 | Venda autorizada (recebível futuro) | `ops.settlement_entry`, status `SCHEDULED` | merchant-service (`SettlementService`) |
 | Parcela paga na data | `ledger_entry` CREDIT + saldo; parcela `PAID` | settlement-service, **uma vez por parcela** |
-| Parcela antecipada | `ledger_entry` PREPAYMENT_CREDIT/FEE + saldo; parcela `ANTICIPATED` | merchant-service (`PrepaymentUseCase`) |
+| Parcela antecipada | `ledger_entry` PREPAYMENT_CREDIT/FEE por parcela + saldo; parcela `ANTICIPATED` | merchant-service (`PrepaymentUseCase`, único fluxo) |
 | Saque | `ledger_entry` DEBIT + saldo | merchant-service (`WithdrawMoneyUseCase`) |
 
 Regras:
@@ -34,4 +34,4 @@ Regras:
 - O saldo deixa de mostrar valores a receber; "a receber" vem da agenda (`settlement_entry`).
 - Créditos antigos feitos na autorização foram estornados por `database/fix_db01_estorno_credito_autorizacao.sql`.
 - O settlement-service precisa liquidar por parcela (antes liquidava por venda e marcava todas as parcelas como pagas).
-- Pendente: `AnticipationService.processAccounting` credita com `correlation_id` aleatório; precisa ser unificado com o `PrepaymentUseCase`.
+- A antecipação tem um único fluxo (`PrepaymentUseCase`): trava a parcela, aceita só `SCHEDULED` e lança com `correlation_id` = id da parcela (`PREPAYMENT_CREDIT:<id>`, `PREPAYMENT_FEE:<id>`). A simulação (`AnticipationService`) usa o mesmo cálculo (`PrepaymentSimulation`).
