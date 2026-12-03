@@ -36,7 +36,9 @@ public class FinancialAgendaController {
     public ResponseEntity<SettlementDetailResponse> getSettlementDetail(
             @PathVariable UUID settlementId
     ) {
-        SettlementDetailResponse response = service.getSettlementDetail(settlementId);
+        // SEC-04: a liquidação é buscada já filtrada pelo lojista do token
+        UUID merchantId = securityContextService.getCurrentMerchantId();
+        SettlementDetailResponse response = service.getSettlementDetail(merchantId, settlementId);
         return ResponseEntity.ok(response);
     }
 }
