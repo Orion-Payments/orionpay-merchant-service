@@ -9,7 +9,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
-import orionpay.merchant.domain.excepion.DomainException;
+import orionpay.merchant.domain.excepion.SettlementNotFoundException;
 import orionpay.merchant.infrastructure.adapters.input.rest.dto.FinancialAgendaResponse;
 import orionpay.merchant.infrastructure.adapters.input.rest.dto.SettlementDetailResponse;
 import orionpay.merchant.infrastructure.adapters.output.persistence.projection.AgendaItemProjection;
@@ -76,9 +76,10 @@ class FinancialAgendaServiceTest {
         when(projection.getStatus()).thenReturn("ANTICIPATED");
         when(projection.getBlocked()).thenReturn(true);
         
-        when(repository.findDetailById(settlementId)).thenReturn(Optional.of(projection));
+        UUID merchantId = UUID.randomUUID();
+        when(repository.findDetailByIdAndMerchantId(settlementId, merchantId)).thenReturn(Optional.of(projection));
 
-        SettlementDetailResponse response = service.getSettlementDetail(settlementId);
+        SettlementDetailResponse response = service.getSettlementDetail(merchantId, settlementId);
 
         assertThat(response).isNotNull();
         assertThat(response.getIdExt()).isEqualTo(settlementId);
@@ -87,9 +88,12 @@ class FinancialAgendaServiceTest {
     }
 
     @Test
-    void getSettlementDetail_ShouldThrowException_WhenNotFound() {
-        when(repository.findDetailById(settlementId)).thenReturn(Optional.empty());
+    void shouldThrowNotFound_WhenSettlementDoesNotBelongToMerchant() {
+        // Given: a busca filtrada pelo lojista não encontra (inexistente ou de outro lojista)
+        UUID merchantId = UUID.randomUUID();
+        when(repository.findDetailByIdAndMerchantId(settlementId, merchantId)).thenReturn(Optional.empty());
 
-        assertThrows(DomainException.class, () -> service.getSettlementDetail(settlementId));
+        // When / Then
+        assertThrows(SettlementNotFoundException.class, () -> service.getSettlementDetail(merchantId, settlementId));
     }
 }

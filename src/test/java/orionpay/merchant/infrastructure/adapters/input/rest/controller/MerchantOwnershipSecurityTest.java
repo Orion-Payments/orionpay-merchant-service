@@ -16,6 +16,7 @@ import orionpay.merchant.config.JpaUserDetailsService;
 import orionpay.merchant.config.JwtAuthenticationFilter;
 import orionpay.merchant.config.JwtService;
 import orionpay.merchant.config.SecurityConfig;
+import orionpay.merchant.domain.excepion.SettlementNotFoundException;
 import orionpay.merchant.domain.model.enums.UserRole;
 import orionpay.merchant.domain.service.AnticipationService;
 import orionpay.merchant.domain.service.AuthenticationService;
@@ -26,7 +27,9 @@ import orionpay.merchant.domain.service.GetPayoutHistoryUseCase;
 import orionpay.merchant.domain.service.PrepaymentUseCase;
 import orionpay.merchant.domain.service.WithdrawMoneyUseCase;
 import orionpay.merchant.infrastructure.adapters.input.rest.dto.WithdrawRequest;
+import orionpay.merchant.infrastructure.adapters.input.rest.dto.SettlementDetailResponse;
 import orionpay.merchant.infrastructure.adapters.input.rest.security.SecurityContextService;
+import orionpay.merchant.infrastructure.adapters.output.email.SendEmailReceiptUseCase;
 import orionpay.merchant.infrastructure.adapters.output.persistence.entity.AuthUserEntity;
 
 import java.time.LocalDateTime;
@@ -53,7 +56,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
                 AnticipationController.class,
                 FinancialAgendaController.class,
                 DashboardController.class,
-                AuthController.class
+                AuthController.class,
+                TransactionEmailController.class
         },
         excludeFilters = @ComponentScan.Filter(type = FilterType.ASSIGNABLE_TYPE, classes = JpaConfig.class)
 )
@@ -75,6 +79,7 @@ class MerchantOwnershipSecurityTest {
     @MockitoBean private GetDashboardSummaryUseCase dashboardUseCase;
     @MockitoBean private AuthenticationService authenticationService;
     @MockitoBean private RegisterMerchantUseCase registerMerchantUseCase;
+    @MockitoBean private SendEmailReceiptUseCase sendEmailReceiptUseCase;
 
     private String tokenMerchantA;
     private String tokenAdmin;
@@ -182,6 +187,81 @@ class MerchantOwnershipSecurityTest {
         mockMvc.perform(post("/api/v1/dashboard/{merchantId}/rebuild-summary", MERCHANT_A)
                         .header("Authorization", bearer(tokenMerchantA)))
                 .andExpect(status().isNotFound());
+    }
+
+    // ---------------------------------------------------------------- SEC-04: detalhe de liquidação
+
+    @Test
+    void shouldReturnNotFound_WhenMerchantReadsAnotherMerchantSettlementDetail() throws Exception {
+        // Given: a liquidação pertence a B; a busca filtrada pelo lojista A não a encontra
+        UUID settlementOfB = UUID.randomUUID();
+        when(financialAgendaService.getSettlementDetail(MERCHANT_A, settlementOfB))
+                .thenThrow(new SettlementNotFoundException(settlementOfB));
+
+        // When / Then: lojista A não pode ver (404, sem revelar que existe)
+        mockMvc.perform(get("/api/v1/merchants/agenda/{settlementId}/detail", settlementOfB)
+                        .header("Authorization", bearer(tokenMerchantA)))
+                .andExpect(status().isNotFound());
+
+        verify(financialAgendaService, never()).getSettlementDetail(eq(MERCHANT_B), any());
+    }
+
+    @Test
+    void shouldReturnOk_WhenMerchantReadsOwnSettlementDetail() throws Exception {
+        // Given
+        UUID settlementOfA = UUID.randomUUID();
+        when(financialAgendaService.getSettlementDetail(MERCHANT_A, settlementOfA))
+                .thenReturn(SettlementDetailResponse.builder().idExt(settlementOfA).build());
+
+        // When / Then
+        mockMvc.perform(get("/api/v1/merchants/agenda/{settlementId}/detail", settlementOfA)
+                        .header("Authorization", bearer(tokenMerchantA)))
+                .andExpect(status().isOk());
+    }
+
+    // ---------------------------------------------------------------- SEC-05: envio de comprovante
+
+    @Test
+    void shouldUseTokenMerchant_WhenSendEmailHeaderPointsToAnotherMerchant() throws Exception {
+        // Given: lojista A tenta se passar por B via header
+        UUID transactionId = UUID.randomUUID();
+
+        // When
+        mockMvc.perform(post("/api/v1/transactions/{transactionId}/send-email", transactionId)
+                        .header("Authorization", bearer(tokenMerchantA))
+                        .header("X-Merchant-Id", MERCHANT_B.toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"cliente@exemplo.com\"}"))
+                .andExpect(status().isAccepted());
+
+        // Then
+        verify(sendEmailReceiptUseCase).execute(transactionId, MERCHANT_A, "cliente@exemplo.com");
+        verify(sendEmailReceiptUseCase, never()).execute(any(), eq(MERCHANT_B), any());
+    }
+
+    @Test
+    void shouldAcceptSendEmail_WhenNoMerchantHeader() throws Exception {
+        // When / Then: o header deixa de existir; o lojista vem do token
+        UUID transactionId = UUID.randomUUID();
+        mockMvc.perform(post("/api/v1/transactions/{transactionId}/send-email", transactionId)
+                        .header("Authorization", bearer(tokenMerchantA))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"cliente@exemplo.com\"}"))
+                .andExpect(status().isAccepted());
+
+        verify(sendEmailReceiptUseCase).execute(transactionId, MERCHANT_A, "cliente@exemplo.com");
+    }
+
+    @Test
+    void shouldReturnBadRequest_WhenSendEmailAddressIsInvalid() throws Exception {
+        // When / Then
+        mockMvc.perform(post("/api/v1/transactions/{transactionId}/send-email", UUID.randomUUID())
+                        .header("Authorization", bearer(tokenMerchantA))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"nao-e-email\"}"))
+                .andExpect(status().isBadRequest());
+
+        verify(sendEmailReceiptUseCase, never()).execute(any(), any(), any());
     }
 
     // ---------------------------------------------------------------- acesso legítimo continua funcionando

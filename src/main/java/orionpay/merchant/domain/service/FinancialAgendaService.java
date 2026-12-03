@@ -6,7 +6,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
-import orionpay.merchant.domain.excepion.DomainException;
+import orionpay.merchant.domain.excepion.SettlementNotFoundException;
 import orionpay.merchant.infrastructure.adapters.input.rest.dto.FinancialAgendaResponse;
 import orionpay.merchant.infrastructure.adapters.input.rest.dto.SettlementDetailResponse;
 import orionpay.merchant.infrastructure.adapters.output.persistence.projection.AgendaItemProjection;
@@ -65,11 +65,14 @@ public class FinancialAgendaService {
                 .build();
     }
 
-    public SettlementDetailResponse getSettlementDetail(UUID id) {
-        log.info("Buscando detalhes da liquidação: {}", id);
+    /**
+     * @param merchantId lojista do token. Liquidação de outro lojista responde 404 (SEC-04).
+     */
+    public SettlementDetailResponse getSettlementDetail(UUID merchantId, UUID id) {
+        log.info("Buscando detalhes da liquidação: {} | Merchant {}", id, merchantId);
 
-        AgendaItemProjection projection = repository.findDetailById(id)
-                .orElseThrow(() -> new DomainException("Detalhamento da liquidação não encontrado.", "SETTLEMENT_NOT_FOUND"));
+        AgendaItemProjection projection = repository.findDetailByIdAndMerchantId(id, merchantId)
+                .orElseThrow(() -> new SettlementNotFoundException(id));
 
         return SettlementDetailResponse.builder()
                 .idExt(projection.getIdExt())

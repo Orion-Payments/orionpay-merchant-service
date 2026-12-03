@@ -99,8 +99,10 @@ public interface JpaSettlementEntryRepository extends JpaRepository<SettlementEn
             FROM ops.settlement_entry se
             LEFT JOIN core.transaction t ON se.transaction_id = t.id
             WHERE se.id = :id
+              AND se.merchant_id = :merchantId
             """, nativeQuery = true)
-    Optional<AgendaItemProjection> findDetailById(@Param("id") UUID id);
+    Optional<AgendaItemProjection> findDetailByIdAndMerchantId(@Param("id") UUID id,
+                                                              @Param("merchantId") UUID merchantId);
 
     @Query(value = """
             SELECT

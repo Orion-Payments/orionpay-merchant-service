@@ -213,8 +213,7 @@
             },
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" },
-              { "key": "X-Merchant-Id", "value": "{{merchant_id}}", "type": "text" }
+              { "key": "Content-Type", "value": "application/json" }
             ],
             "body": {
               "mode": "raw",

@@ -42,14 +42,15 @@ Regra geral: o `merchantId` vem **sempre do token JWT** (`SecurityContextService
 - **Problema:** `GET /merchants/agenda/{settlementId}/detail` devolve o detalhe de qualquer liquidação.
 - **O que fazer:** filtrar `findDetailById` também pelo `merchantId` do token e devolver 404 quando a liquidação não pertence a ele.
 - **Critérios de aceite:**
-  - [ ] Teste: `settlementId` de B acessado com o token de A → 404.
+  - [x] Teste: `settlementId` de B acessado com o token de A → 404. (`MerchantOwnershipSecurityTest`; filtro no SQL provado em `JpaSettlementEntryRepositoryTest` com Postgres real)
 
 ### SEC-05 · Envio de comprovante usa o header `X-Merchant-Id` · P0 · P
 - **Problema:** `TransactionEmailController` confia em um header que o cliente controla.
 - **O que fazer:** remover o header e usar o id do token. Validar o e-mail com `@Email` e `@Valid`. Avaliar rate limit para o endpoint não virar disparador de spam.
 - **Critérios de aceite:**
-  - [ ] Teste: transação de B com o token de A → 404/403.
-  - [ ] Requisição sem header funciona normalmente.
+  - [x] Teste: transação de B com o token de A → 404/403. (o header de B é ignorado; o `GetTransactionDetailUseCase` já filtrava por `findByIdAndMerchantId` → 404)
+  - [x] Requisição sem header funciona normalmente. E-mail validado com `@NotBlank` + `@Email`.
+  - [ ] Pendente: rate limit no envio de comprovante (spam).
 
 ---
 
