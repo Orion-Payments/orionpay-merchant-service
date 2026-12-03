@@ -237,6 +237,13 @@ Detalhes e evidências de cada item em `docs/AVALIACAO_BANCO_DADOS.md`.
   - [x] Saldo do lojista afetado corrigido por lançamento de estorno (`database/fix_db01_estorno_credito_autorizacao.sql`).
   - [x] settlement-service liquida por parcela gravando `reference_key`; o job rodado duas vezes credita cada parcela uma única vez (`SettlementJobIntegrationTest`, branch `fix/db-01-liquidacao-por-parcela` do `orionpay.merchant.settlement`).
 
+### DB-01a · Dois fluxos de antecipação · P0 · P
+- **Problema:** `AnticipationService.executeAnticipation` (sem chamador) creditava com referência aleatória, sem checar dono nem status e sem registrar a taxa; o `PrepaymentUseCase` lançava com um lote aleatório, sem travar a parcela, e aceitava parcela `SETTLED`.
+- **Critérios de aceite:**
+  - [x] Um único fluxo de execução (`PrepaymentUseCase`); `AnticipationService` só consulta e usa o mesmo cálculo (`PrepaymentSimulation`).
+  - [x] Lançamentos por parcela (`PREPAYMENT_CREDIT:<id da parcela>`), parcela travada com `FOR UPDATE`, só `SCHEDULED`, parcela de outro lojista → 404.
+  - [x] Teste com Postgres: 5 antecipações simultâneas da mesma parcela → um crédito só (`PrepaymentUseCaseIntegrationTest`).
+
 ### DB-02 · Saque usa saldo ainda não liquidado · P0 · M
 - **Problema:** `deductBalanceAtomic` debita de `ledger_account.balance` sem considerar `available_at`.
 - **O que fazer:** sacar só o saldo disponível (lançamentos com `available_at <= now()`), de forma atômica.

@@ -8,6 +8,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import orionpay.merchant.domain.excepion.DomainException;
 import orionpay.merchant.domain.model.LedgerAccount;
+import orionpay.merchant.domain.excepion.SettlementNotFoundException;
 import orionpay.merchant.domain.model.enums.EntryType;
 import orionpay.merchant.domain.model.enums.SettlementStatus;
 import orionpay.merchant.infrastructure.adapters.input.rest.dto.AnticipationRequest;
@@ -18,6 +19,7 @@ import orionpay.merchant.infrastructure.adapters.output.persistence.reposittory.
 import orionpay.merchant.infrastructure.adapters.output.persistence.reposittory.LedgerRepository;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -26,6 +28,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
@@ -69,7 +72,7 @@ class PrepaymentUseCaseTest {
         LedgerAccount account = LedgerAccount.create(UUID.randomUUID(), merchantId, "123", BigDecimal.ZERO);
 
         when(pricingRepository.findByMerchantId(merchantId)).thenReturn(List.of(pricing));
-        when(settlementRepository.findById(settlementId)).thenReturn(Optional.of(entry));
+        when(settlementRepository.findByIdForUpdate(settlementId)).thenReturn(Optional.of(entry));
         when(ledgerRepository.findByMerchantId(merchantId)).thenReturn(Optional.of(account));
 
         useCase.execute(merchantId, request);
@@ -92,18 +95,18 @@ class PrepaymentUseCaseTest {
     }
 
     @Test
-    void execute_ShouldThrowDomainException_WhenEntryBelongsToOtherMerchant() {
+    void shouldThrowNotFound_WhenInstallmentBelongsToAnotherMerchant() {
+        // Given: parcela de outro lojista (mesma regra do SEC-04: não revela que existe)
         AnticipationRequest request = new AnticipationRequest(List.of(settlementId));
         PricingEntity pricing = new PricingEntity();
         pricing.setAnticipationFee(new BigDecimal("2.5"));
-
-        entry.setMerchantId(UUID.randomUUID()); // Other merchant
-
+        entry.setMerchantId(UUID.randomUUID());
         when(pricingRepository.findByMerchantId(merchantId)).thenReturn(List.of(pricing));
-        when(settlementRepository.findById(settlementId)).thenReturn(Optional.of(entry));
+        when(settlementRepository.findByIdForUpdate(settlementId)).thenReturn(Optional.of(entry));
 
-        DomainException ex = assertThrows(DomainException.class, () -> useCase.execute(merchantId, request));
-        assertThat(ex.getMessage()).isEqualTo("Acesso negado.");
+        // When / Then
+        assertThrows(SettlementNotFoundException.class, () -> useCase.execute(merchantId, request));
+        verify(ledgerRepository, never()).saveEntry(any(), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -115,9 +118,66 @@ class PrepaymentUseCaseTest {
         entry.setAnticipated(true); // Already anticipated
 
         when(pricingRepository.findByMerchantId(merchantId)).thenReturn(List.of(pricing));
-        when(settlementRepository.findById(settlementId)).thenReturn(Optional.of(entry));
+        when(settlementRepository.findByIdForUpdate(settlementId)).thenReturn(Optional.of(entry));
 
         DomainException ex = assertThrows(DomainException.class, () -> useCase.execute(merchantId, request));
         assertThat(ex.getMessage()).isEqualTo("Já antecipado.");
+    }
+
+    // ---------------------------------------------------------------- referência da parcela, não de lote aleatório
+
+    @Test
+    void shouldUseInstallmentAsLedgerReference_WhenAnticipating() {
+        // Given
+        AnticipationRequest request = new AnticipationRequest(List.of(settlementId));
+        PricingEntity pricing = new PricingEntity();
+        pricing.setAnticipationFee(new BigDecimal("2.5"));
+        LedgerAccount account = LedgerAccount.create(UUID.randomUUID(), merchantId, "123", BigDecimal.ZERO);
+        when(pricingRepository.findByMerchantId(merchantId)).thenReturn(List.of(pricing));
+        when(settlementRepository.findByIdForUpdate(settlementId)).thenReturn(Optional.of(entry));
+        when(ledgerRepository.findByMerchantId(merchantId)).thenReturn(Optional.of(account));
+
+        // When
+        useCase.execute(merchantId, request);
+
+        // Then: crédito e taxa referenciam a parcela; a chave única do banco impede antecipá-la de novo
+        verify(ledgerRepository).saveEntry(eq(account), any(), eq(EntryType.PREPAYMENT_CREDIT), anyString(), eq(settlementId), any());
+        verify(ledgerRepository).saveEntry(eq(account), any(), eq(EntryType.PREPAYMENT_FEE), anyString(), eq(settlementId), any());
+    }
+
+    @Test
+    void shouldCreditNetAfterFee_WhenAnticipating() {
+        // Given: R$ 1.000,00 líquidos, 30 dias, 2,5% a.m. → custo R$ 25,00 (mesma conta da simulação)
+        AnticipationRequest request = new AnticipationRequest(List.of(settlementId));
+        PricingEntity pricing = new PricingEntity();
+        pricing.setAnticipationFee(new BigDecimal("2.5"));
+        entry.setExpectedSettlementDate(LocalDate.now().plusDays(30).atStartOfDay());
+        LedgerAccount account = LedgerAccount.create(UUID.randomUUID(), merchantId, "123", BigDecimal.ZERO);
+        when(pricingRepository.findByMerchantId(merchantId)).thenReturn(List.of(pricing));
+        when(settlementRepository.findByIdForUpdate(settlementId)).thenReturn(Optional.of(entry));
+        when(ledgerRepository.findByMerchantId(merchantId)).thenReturn(Optional.of(account));
+
+        // When
+        useCase.execute(merchantId, request);
+
+        // Then
+        assertThat(account.getBalance()).isEqualByComparingTo("975.00");
+        verify(ledgerRepository).saveEntry(eq(account), eq(new BigDecimal("975.00")), eq(EntryType.PREPAYMENT_CREDIT), anyString(), eq(settlementId), any());
+        verify(ledgerRepository).saveEntry(eq(account), eq(new BigDecimal("25.00")), eq(EntryType.PREPAYMENT_FEE), anyString(), eq(settlementId), any());
+    }
+
+    @Test
+    void shouldRejectAnticipation_WhenInstallmentIsNotScheduled() {
+        // Given: só recebível futuro (SCHEDULED) pode ser antecipado (ADR 0001)
+        AnticipationRequest request = new AnticipationRequest(List.of(settlementId));
+        PricingEntity pricing = new PricingEntity();
+        pricing.setAnticipationFee(new BigDecimal("2.5"));
+        entry.setStatus(SettlementStatus.SETTLED);
+        when(pricingRepository.findByMerchantId(merchantId)).thenReturn(List.of(pricing));
+        when(settlementRepository.findByIdForUpdate(settlementId)).thenReturn(Optional.of(entry));
+
+        // When / Then
+        assertThrows(DomainException.class, () -> useCase.execute(merchantId, request));
+        verify(ledgerRepository, never()).saveEntry(any(), any(), any(), any(), any(), any());
     }
 }

@@ -1,11 +1,12 @@
 package orionpay.merchant.domain.service;
 
-import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import orionpay.merchant.domain.excepion.DomainException;
+import orionpay.merchant.domain.excepion.SettlementNotFoundException;
 import orionpay.merchant.domain.model.LedgerAccount;
 import orionpay.merchant.domain.model.PrepaymentSimulation;
 import orionpay.merchant.domain.model.enums.EntryType;
@@ -22,6 +23,14 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.UUID;
 
+/**
+ * Único fluxo de antecipação de recebíveis.
+ *
+ * Por parcela: trava a linha, valida (dono, SCHEDULED, não antecipada), aplica o custo de
+ * {@link PrepaymentSimulation} (a mesma conta da simulação) e credita o líquido no saldo.
+ * Os lançamentos referenciam a PARCELA ('PREPAYMENT_CREDIT:<id>' / 'PREPAYMENT_FEE:<id>'),
+ * então a chave única do razão impede antecipar a mesma parcela duas vezes (ADR 0001).
+ */
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -31,27 +40,25 @@ public class PrepaymentUseCase {
     private final JpaPricingRepository pricingRepository;
     private final LedgerRepository ledgerRepository;
 
-    @Transactional(rollbackOn = Exception.class)
-    @CacheEvict(value = "dashboard_summary", key = "#merchantId") // CORREÇÃO: Limpa o cache do dashboard
+    @Transactional(rollbackFor = Exception.class)
+    @CacheEvict(value = "dashboard_summary", key = "#merchantId")
     public void execute(UUID merchantId, AnticipationRequest request) {
-        UUID batchId = UUID.randomUUID();
-        log.info("Executando Lote de Antecipação: {} | Merchant: {}", batchId, merchantId);
+        UUID batchId = UUID.randomUUID(); // só para rastrear o pedido nos logs e descrições
+        log.info("Executando Lote de Antecipação: {} | Merchant: {} | Parcelas: {}", batchId, merchantId, request.settlementIds().size());
 
         BigDecimal monthlyFee = getAnticipationFee(merchantId);
         LocalDate today = LocalDate.now();
-        
+        LedgerAccount account = null;
         BigDecimal totalNetToClient = BigDecimal.ZERO;
-        BigDecimal totalFeesToOrion = BigDecimal.ZERO;
 
         for (UUID settlementId : request.settlementIds()) {
-            SettlementEntryEntity entry = settlementRepository.findById(settlementId)
-                    .orElseThrow(() -> new DomainException("Lançamento não encontrado: " + settlementId));
+            SettlementEntryEntity entry = settlementRepository.findByIdForUpdate(settlementId)
+                    .orElseThrow(() -> new SettlementNotFoundException(settlementId));
 
             validateEligibility(entry, merchantId);
 
             PrepaymentSimulation simulation = new PrepaymentSimulation(
                     entry.getId(), entry.getNetAmount(), monthlyFee, entry.getExpectedSettlementDate().toLocalDate());
-
             BigDecimal cost = simulation.calculateCost(today);
             BigDecimal netFinal = simulation.calculateNetFinal(today);
 
@@ -61,36 +68,43 @@ public class PrepaymentUseCase {
             entry.setExpectedSettlementDate(LocalDateTime.now());
             settlementRepository.save(entry);
 
+            if (account == null) {
+                account = ledgerRepository.findByMerchantId(merchantId)
+                        .orElseThrow(() -> new DomainException("Conta contábil não encontrada."));
+            }
+            registerLedgerEntries(account, entry.getId(), netFinal, cost, batchId);
             totalNetToClient = totalNetToClient.add(netFinal);
-            totalFeesToOrion = totalFeesToOrion.add(cost);
         }
 
-        if (totalNetToClient.compareTo(BigDecimal.ZERO) > 0) {
-            registerLedgerEntries(merchantId, totalNetToClient, totalFeesToOrion, batchId);
+        if (account != null) {
+            ledgerRepository.saveAccount(account);
         }
-
         log.info("Lote {} finalizado. Crédito Lojista: R$ {}", batchId, totalNetToClient);
     }
 
-    private void registerLedgerEntries(UUID merchantId, BigDecimal netClient, BigDecimal feeOrion, UUID batchId) {
-        LedgerAccount account = ledgerRepository.findByMerchantId(merchantId)
-                .orElseThrow(() -> new DomainException("Conta contábil não encontrada."));
-
-        // A. Crédito do Valor Líquido (Aumenta saldo disponível)
+    /**
+     * Crédito do líquido (aumenta o saldo) e registro da taxa retida, ambos referenciando a parcela.
+     * A taxa é informativa: o saldo recebe só o líquido, já descontado dela.
+     */
+    private void registerLedgerEntries(LedgerAccount account, UUID settlementId, BigDecimal netClient,
+                                       BigDecimal feeOrion, UUID batchId) {
         account.applyEntry(netClient, EntryType.PREPAYMENT_CREDIT);
-        ledgerRepository.saveAccount(account);
-        ledgerRepository.saveEntry(account, netClient, EntryType.PREPAYMENT_CREDIT, 
-                "Crédito de Antecipação - Lote: " + batchId, batchId, LocalDateTime.now());
-
-        // B. Lançamento da Taxa Retida (Informativo de saída)
-        ledgerRepository.saveEntry(account, feeOrion, EntryType.PREPAYMENT_FEE, 
-                "Custo de Antecipação - Lote: " + batchId, batchId, LocalDateTime.now());
+        ledgerRepository.saveEntry(account, netClient, EntryType.PREPAYMENT_CREDIT,
+                "Crédito de Antecipação - Parcela: " + settlementId + " - Lote: " + batchId, settlementId, LocalDateTime.now());
+        ledgerRepository.saveEntry(account, feeOrion, EntryType.PREPAYMENT_FEE,
+                "Custo de Antecipação - Parcela: " + settlementId + " - Lote: " + batchId, settlementId, LocalDateTime.now());
     }
 
     private void validateEligibility(SettlementEntryEntity entry, UUID merchantId) {
-        if (!entry.getMerchantId().equals(merchantId)) throw new DomainException("Acesso negado.");
-        if (Boolean.TRUE.equals(entry.getAnticipated())) throw new DomainException("Já antecipado.");
-        if (entry.getStatus() != SettlementStatus.SCHEDULED && entry.getStatus() != SettlementStatus.SETTLED) throw new DomainException("Status inválido.");
+        if (!entry.getMerchantId().equals(merchantId)) {
+            throw new SettlementNotFoundException(entry.getId()); // não revela parcela de outro lojista
+        }
+        if (Boolean.TRUE.equals(entry.getAnticipated())) {
+            throw new DomainException("Já antecipado.");
+        }
+        if (entry.getStatus() != SettlementStatus.SCHEDULED) {
+            throw new DomainException("Status inválido.");
+        }
     }
 
     private BigDecimal getAnticipationFee(UUID merchantId) {

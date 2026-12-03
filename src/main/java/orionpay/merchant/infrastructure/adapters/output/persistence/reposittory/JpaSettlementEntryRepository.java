@@ -4,6 +4,8 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.jpa.repository.Lock;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 import orionpay.merchant.domain.model.enums.SettlementStatus;
@@ -21,6 +23,14 @@ import java.util.List;
 @Repository
 public interface JpaSettlementEntryRepository extends JpaRepository<SettlementEntryEntity, UUID> {
 
+    /**
+     * Lê a parcela travando a linha (SELECT ... FOR UPDATE). Usado pela antecipação para não disputar
+     * a mesma parcela com outra antecipação nem com o job de liquidação (que também trava por parcela).
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT se FROM SettlementEntryEntity se WHERE se.id = :id")
+    Optional<SettlementEntryEntity> findByIdForUpdate(@Param("id") UUID id);
+
     Optional<SettlementEntryEntity> findByTransactionIdAndInstallmentNumber(UUID transactionId, Integer installmentNumber);
 
     boolean existsByTransactionIdAndInstallmentNumber(UUID transactionId, Integer installmentNumber);
@@ -28,14 +38,10 @@ public interface JpaSettlementEntryRepository extends JpaRepository<SettlementEn
     @Query("""
             SELECT se FROM SettlementEntryEntity se 
             WHERE se.merchantId = :merchantId 
-            AND se.status IN (
-                orionpay.merchant.domain.model.enums.SettlementStatus.SCHEDULED, 
-                orionpay.merchant.domain.model.enums.SettlementStatus.SETTLED
-            )
+            AND se.status = orionpay.merchant.domain.model.enums.SettlementStatus.SCHEDULED
             AND se.expectedSettlementDate > CURRENT_TIMESTAMP
             AND (se.blocked IS NULL OR se.blocked = false)
             AND (se.anticipated IS NULL OR se.anticipated = false)
-            AND se.status != orionpay.merchant.domain.model.enums.SettlementStatus.DISPUTE
             ORDER BY se.expectedSettlementDate ASC
             """)
     List<SettlementEntryEntity> findAvailableForAnticipation(@Param("merchantId") UUID merchantId);
