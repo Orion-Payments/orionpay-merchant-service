@@ -4,7 +4,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.FilterType;
 import org.springframework.test.web.servlet.MockMvc;
@@ -15,6 +15,7 @@ import orionpay.merchant.domain.service.GetDashboardSummaryUseCase;
 import orionpay.merchant.infrastructure.adapters.output.persistence.reposittory.JpaDailySummaryRepository;
 import orionpay.merchant.infrastructure.adapters.output.persistence.reposittory.JpaAuthUserRepository;
 import orionpay.merchant.config.JwtAuthenticationFilter;
+import orionpay.merchant.infrastructure.adapters.input.rest.security.SecurityContextService;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -32,17 +33,20 @@ class DashboardControllerTest {
     @Autowired
     private MockMvc mockMvc;
 
-    @MockBean
+    @MockitoBean
     private GetDashboardSummaryUseCase dashboardUseCase;
 
-    @MockBean
+    @MockitoBean
     private JpaDailySummaryRepository dailySummaryRepository;
 
-    @MockBean
+    @MockitoBean
     private JpaAuthUserRepository authUserRepository;
 
-    @MockBean
+    @MockitoBean
     private JwtAuthenticationFilter jwtAuthenticationFilter;
+
+    @MockitoBean
+    private SecurityContextService securityContextService;
 
     @Test
     void loadContext() {

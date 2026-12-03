@@ -33,9 +33,12 @@ public class WithdrawMoneyUseCase {
     private final PaymentServicePort paymentService;
     private final IdempotencyService idempotencyService;
 
-    @CacheEvict(value = "dashboard_summary", key = "#request.merchantId")
-    public void execute(WithdrawRequest request, String idempotencyKey) {
-        checkActiveWithdrawals(request.merchantId());
+    /**
+     * @param merchantId lojista autenticado, vindo do token (SEC-01). Nunca do corpo da requisição.
+     */
+    @CacheEvict(value = "dashboard_summary", key = "#merchantId")
+    public void execute(UUID merchantId, WithdrawRequest request, String idempotencyKey) {
+        checkActiveWithdrawals(merchantId);
 
         IdempotencyResult cachedResult = idempotencyService.checkAndLock(idempotencyKey);
         if (cachedResult != null) {
@@ -45,11 +48,11 @@ public class WithdrawMoneyUseCase {
 
         PayoutEntity payout = null;
         try {
-            log.info("Iniciando fluxo de saque: Merchant {} | Valor {}", request.merchantId(), request.amount());
+            log.info("Iniciando fluxo de saque: Merchant {} | Valor {}", merchantId, request.amount());
 
             // 1. FASE DE RESERVA (ATÔMICA)
             // Se algo falhar aqui dentro, o Payout não será criado no banco.
-            payout = reserveFunds(request); // This method will now handle the atomic deduction
+            payout = reserveFunds(merchantId, request); // This method will now handle the atomic deduction
 
             // 2. INTEGRAÇÃO EXTERNA (FORA DA TRANSAÇÃO DO BANCO)
             log.info("Integrando com Gateway PIX para Payout: {}", payout.getId());
@@ -69,7 +72,7 @@ public class WithdrawMoneyUseCase {
             idempotencyService.saveError(idempotencyKey, e.getMessage()); // Save error for idempotency
             throw e;
         } catch (Exception e) {
-            log.error("Erro crítico no processo de saque para o Merchant {}: {}", request.merchantId(), e.getMessage());
+            log.error("Erro crítico no processo de saque para o Merchant {}: {}", merchantId, e.getMessage());
             handleWithdrawalError(payout, idempotencyKey, e);
         }
     }
@@ -107,7 +110,7 @@ public class WithdrawMoneyUseCase {
      * Rollback automático se qualquer step falhar.
      */
     @Transactional(rollbackFor = Exception.class)
-    public PayoutEntity reserveFunds(WithdrawRequest request) {
+    public PayoutEntity reserveFunds(UUID merchantId, WithdrawRequest request) {
         // 1. Valida se o amount do saque é estritamente maior que zero
         if (request.amount().compareTo(BigDecimal.ZERO) <= 0) {
             throw new DomainException("O valor do saque deve ser estritamente maior que zero.", "INVALID_AMOUNT");
@@ -115,23 +118,23 @@ public class WithdrawMoneyUseCase {
 
         // 2. Tenta executar o método de UPDATE atômico no Repository.
         // Isso substitui a validação de saldo e a busca da conta.
-        int affectedRows = ledgerRepository.deductBalanceAtomic(request.merchantId(), request.amount());
+        int affectedRows = ledgerRepository.deductBalanceAtomic(merchantId, request.amount());
 
         // 3. Se o retorno do UPDATE for 0, lança uma exceção de negócio explícita InsufficientFundsException
         if (affectedRows == 0) {
-            log.warn("Tentativa de saque para merchant {} com saldo insuficiente ou concorrência. Valor: {}", request.merchantId(), request.amount());
+            log.warn("Tentativa de saque para merchant {} com saldo insuficiente ou concorrência. Valor: {}", merchantId, request.amount());
             throw new InsufficientFundsException("Saldo insuficiente para saque ou erro de concorrência.");
         }
 
         // Obter a conta contábil após a dedução bem-sucedida para criar o LedgerEntry
         // Não precisamos mais do findRealAvailableBalance aqui.
-        LedgerAccount account = ledgerRepository.findByMerchantId(request.merchantId())
+        LedgerAccount account = ledgerRepository.findByMerchantId(merchantId)
                 .orElseThrow(() -> new DomainException("Conta contábil não encontrada após dedução."));
 
 
         // 4. Cria e Salva Payout
         PayoutEntity payout = new PayoutEntity();
-        payout.setMerchantId(request.merchantId());
+        payout.setMerchantId(merchantId);
         payout.setAmount(request.amount());
         payout.setPixKey(request.pixKey());
         payout.setStatus(PayoutEntity.PayoutStatus.PENDING);

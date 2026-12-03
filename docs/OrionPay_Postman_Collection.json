@@ -459,7 +459,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"amount\": 500.00\n}"
+              "raw": "{\n  \"amount\": 500.00,\n  \"pixKey\": \"lojista@exemplo.com\"\n}"
             },
             "url": {
               "raw": "{{base_url}}/api/v1/merchants/withdrawals",
