@@ -235,7 +235,7 @@ Detalhes e evidências de cada item em `docs/AVALIACAO_BANCO_DADOS.md`.
   - [x] merchant-service não credita na autorização (`SettlementServiceTest`).
   - [x] Constraint no banco rejeita o segundo lançamento da mesma referência (`reference_key`, `LedgerRepositoryAdapterTest` com Postgres).
   - [x] Saldo do lojista afetado corrigido por lançamento de estorno (`database/fix_db01_estorno_credito_autorizacao.sql`).
-  - [ ] settlement-service: liquidar por parcela, gravando `reference_key` (o mesmo evento processado duas vezes gera um único crédito).
+  - [x] settlement-service liquida por parcela gravando `reference_key`; o job rodado duas vezes credita cada parcela uma única vez (`SettlementJobIntegrationTest`, branch `fix/db-01-liquidacao-por-parcela` do `orionpay.merchant.settlement`).
 
 ### DB-02 · Saque usa saldo ainda não liquidado · P0 · M
 - **Problema:** `deductBalanceAtomic` debita de `ledger_account.balance` sem considerar `available_at`.
