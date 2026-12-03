@@ -2,7 +2,6 @@ package orionpay.merchant.domain.service;
 
 import com.rabbitmq.client.Channel;
 import io.github.resilience4j.bulkhead.annotation.Bulkhead;
-import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.log4j.Log4j2;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
@@ -15,10 +14,8 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.dao.DataIntegrityViolationException;
 import orionpay.merchant.domain.excepion.BusinessResilienceException;
-import orionpay.merchant.domain.excepion.DomainException;
 import orionpay.merchant.domain.model.LedgerAccount;
 import orionpay.merchant.domain.model.TransactionEvent;
-import orionpay.merchant.domain.model.enums.EntryType;
 import orionpay.merchant.domain.model.enums.SettlementStatus;
 import orionpay.merchant.infrastructure.adapters.output.persistence.entity.SettlementEntryEntity;
 import orionpay.merchant.infrastructure.adapters.output.persistence.reposittory.JpaDailySummaryRepository;
@@ -125,10 +122,17 @@ public class SettlementService {
         }
     }
 
+    /**
+     * Registra a parcela na agenda de recebíveis (ops.settlement_entry) como SCHEDULED.
+     *
+     * DB-01/DB-02: este serviço NÃO credita o saldo do lojista. O saldo (accounting.ledger_account)
+     * representa só dinheiro liberado e é creditado por quem libera o dinheiro: o settlement-service,
+     * no pagamento de cada parcela, e a antecipação (PrepaymentUseCase).
+     */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void processSingleInstallment(
-            TransactionEvent event, 
-            SettlementCalculator.CalculatedInstallment installment, 
+            TransactionEvent event,
+            SettlementCalculator.CalculatedInstallment installment,
             BigDecimal mdrPercentage,
             int totalInstallments
     ) {
@@ -137,11 +141,15 @@ public class SettlementService {
 
         if (existingEntry.isPresent()) {
             SettlementEntryEntity entry = existingEntry.get();
-            if (entry.getStatus() != SettlementStatus.PENDING) {
+            if (entry.getStatus() == SettlementStatus.PENDING) {
+                // Parcela gravada pelo fluxo antigo, que esperava o crédito no ledger: só agenda.
+                entry.setStatus(SettlementStatus.SCHEDULED);
+                settlementRepository.save(entry);
+                log.info("Parcela {} da transação {} promovida de PENDING para SCHEDULED.",
+                        installment.getInstallmentNumber(), event.transactionId());
+            } else {
                 log.info("Ignorando processamento: Parcela {} já em estado {}.", installment.getInstallmentNumber(), entry.getStatus());
-                return;
             }
-            selfProvider.getIfAvailable().callAccountingWithResilience(event, entry, installment);
             return;
         }
 
@@ -157,48 +165,17 @@ public class SettlementService {
                 .mdrAmount(installment.getMdrAmount())
                 .netAmount(installment.getNetAmount())
                 .expectedSettlementDate(installment.getExpectedSettlementDate())
-                .status(SettlementStatus.PENDING)
+                .status(SettlementStatus.SCHEDULED)
                 .processedAt(LocalDateTime.now())
                 .build();
-        
+
         try {
             settlementRepository.saveAndFlush(settlementEntry);
-            selfProvider.getIfAvailable().callAccountingWithResilience(event, settlementEntry, installment);
+            log.info("Parcela {} da transação {} agendada para {}.", installment.getInstallmentNumber(),
+                    event.transactionId(), installment.getExpectedSettlementDate());
         } catch (DataIntegrityViolationException e) {
-            log.info("Idempotência acionada (DB): Parcela {} da transação {} já processada. Ignorando duplicidade.", 
+            log.info("Idempotência acionada (DB): Parcela {} da transação {} já processada. Ignorando duplicidade.",
                     installment.getInstallmentNumber(), event.transactionId());
         }
-    }
-
-    @CircuitBreaker(name = "ledgerCircuitBreaker", fallbackMethod = "fallbackLedger")
-    @Bulkhead(name = "ledgerBulkhead", fallbackMethod = "fallbackLedger")
-    public void callAccountingWithResilience(TransactionEvent event, SettlementEntryEntity entry, SettlementCalculator.CalculatedInstallment installment) {
-        processAccounting(event, installment.getNetAmount(), installment.getExpectedSettlementDate(), installment.getInstallmentNumber());
-        
-        entry.setStatus(SettlementStatus.SCHEDULED);
-        settlementRepository.save(entry);
-        log.info("Parcela {} promovida para SCHEDULED via Ledger.", installment.getInstallmentNumber());
-    }
-
-    public void fallbackLedger(TransactionEvent event, SettlementEntryEntity entry, SettlementCalculator.CalculatedInstallment installment, Throwable t) {
-        log.warn("Circuito Aberto ou Falha Temporária para Ledger. Parcela {} mantida PENDING para cura posterior. Motivo: {}", 
-                 installment.getInstallmentNumber(), t.getMessage());
-    }
-
-    private void processAccounting(TransactionEvent event, BigDecimal netAmount, LocalDateTime availableAt, int installmentNumber) {
-        LedgerAccount account = ledgerRepository.findByMerchantId(event.merchantId())
-                .orElseThrow(() -> new BusinessResilienceException("Conta contábil não encontrada p/ lojista " + event.merchantId(), "LEDGER_ACCOUNT_MISSING"));
-
-        account.applyEntry(netAmount, EntryType.CREDIT);
-        ledgerRepository.saveAccount(account);
-
-        ledgerRepository.saveEntry(
-                account,
-                netAmount,
-                EntryType.CREDIT,
-                "Liquidação Parcela " + installmentNumber + " - Transação: " + event.transactionId(),
-                event.transactionId(),
-                availableAt
-        );
     }
 }
