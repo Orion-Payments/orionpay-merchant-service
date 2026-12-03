@@ -58,6 +58,8 @@ public class SettlementResilienceIT {
         registry.add("spring.datasource.password", postgres::getPassword);
         registry.add("spring.rabbitmq.host", rabbitmq::getHost);
         registry.add("spring.rabbitmq.port", rabbitmq::getAmqpPort);
+        registry.add("spring.rabbitmq.username", rabbitmq::getAdminUsername);
+        registry.add("spring.rabbitmq.password", rabbitmq::getAdminPassword);
         registry.add("spring.jpa.hibernate.ddl-auto", () -> "update");
     }
 
@@ -151,8 +153,8 @@ public class SettlementResilienceIT {
     }
 
     @Test
-    @DisplayName("Cenário 4: Circuit Breaker - Fallback para PENDING em falha do Ledger")
-    void testCircuitBreakerFallbackToPending() {
+    @DisplayName("Cenário 4: Agendar parcela não depende do Ledger (DB-01: saldo só recebe dinheiro liberado)")
+    void shouldScheduleInstallment_WhenLedgerIsUnavailable() {
         UUID transactionId = UUID.randomUUID();
         TransactionEvent event = createEvent(transactionId);
 
@@ -162,7 +164,8 @@ public class SettlementResilienceIT {
 
         Optional<SettlementEntryEntity> entry = settlementRepository.findByTransactionIdAndInstallmentNumber(transactionId, 1);
         assertThat(entry).isPresent();
-        assertThat(entry.get().getStatus()).isEqualTo(SettlementStatus.PENDING);
+        assertThat(entry.get().getStatus()).isEqualTo(SettlementStatus.SCHEDULED);
+        verify(ledgerRepository, never()).saveEntry(any(), any(), any(), any(), any(), any());
     }
 
     private TransactionEvent createEvent(UUID transactionId) {

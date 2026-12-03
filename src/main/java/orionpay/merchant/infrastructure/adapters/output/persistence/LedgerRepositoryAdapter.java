@@ -76,6 +76,7 @@ public class LedgerRepositoryAdapter implements LedgerRepository {
         entryEntity.setType(type);
         entryEntity.setDescription(description);
         entryEntity.setCorrelationId(correlationId);
+        entryEntity.setReferenceKey(referenceKey(type, correlationId));
         entryEntity.setCreatedAt(LocalDateTime.now());
         entryEntity.setAvailableAt(availableAt);
         entryEntity.setJournal(journal);
@@ -90,6 +91,13 @@ public class LedgerRepositoryAdapter implements LedgerRepository {
 
         log.info("Lançamento de {} registrado para a conta {} [Journal: {}] | Disponível em: {}",
                 type, account.getAccountNumber(), journal.getId(), availableAt);
+    }
+
+    /**
+     * Mesma regra usada pelo settlement-service: um lançamento por tipo e por fato (DB-01).
+     */
+    static String referenceKey(EntryType type, UUID correlationId) {
+        return type.name() + ":" + correlationId;
     }
 
     @Override

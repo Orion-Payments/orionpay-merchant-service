@@ -1,4 +1,4 @@
-# Backlog: ajustes da análise técnica (2026-11-25)
+# Backlog: ajustes da análise técnica (2026-11-25, banco de dados em 2026-12-02)
 
 Prioridades: **P0** = bloqueante (risco financeiro/segurança) · **P1** = alto · **P2** = médio · **P3** = melhoria.
 Tamanho: **P** (≤ 0,5 dia) · **M** (1–2 dias) · **G** (3+ dias).
@@ -98,6 +98,7 @@ Regra geral: o `merchantId` vem **sempre do token JWT** (`SecurityContextService
   - [ ] Teste: a mesma chave usada por A e B gera dois processamentos independentes.
 
 ### FIN-07 · Duas fontes de verdade para o saldo · P2 · G
+- **Decisão:** ADR 0001 (o saldo é só dinheiro liberado). Falta o job de conciliação.
 - **Problema:** a coluna `ledger_account.balance` e a soma de `ledger_entry` podem ficar diferentes.
 - **O que fazer:** escrever um ADR definindo qual é a fonte oficial (recomendação: `balance` como cache materializado, atualizado na mesma transação das entries). Criar uma query/job de conciliação que alerta quando houver diferença.
 - **Critérios de aceite:**
@@ -222,6 +223,87 @@ Regra geral: o `merchantId` vem **sempre do token JWT** (`SecurityContextService
 
 ---
 
+## Épico 7: Banco de dados (avaliação de 2026-12-02)
+
+Detalhes e evidências de cada item em `docs/AVALIACAO_BANCO_DADOS.md`.
+
+### DB-01 · Saldo creditado em dobro · P0 · M
+- **Problema:** este serviço credita o `ledger_entry` na autorização e o `orionpay.merchant.settlement` credita de novo no pagamento. O banco não impede crédito repetido.
+- **O que fazer:** definir um único dono do crédito (ADR, relacionado a FIN-07); unicidade por referência no `ledger_entry`; estornar o crédito duplicado já gravado com lançamento auditado.
+- **Critérios de aceite:**
+  - [x] Decisão registrada: `docs/adr/0001-saldo-do-lojista-e-dinheiro-liberado.md` (o saldo é só dinheiro liberado).
+  - [x] merchant-service não credita na autorização (`SettlementServiceTest`).
+  - [x] Constraint no banco rejeita o segundo lançamento da mesma referência (`reference_key`, `LedgerRepositoryAdapterTest` com Postgres).
+  - [x] Saldo do lojista afetado corrigido por lançamento de estorno (`database/fix_db01_estorno_credito_autorizacao.sql`).
+  - [x] settlement-service liquida por parcela gravando `reference_key`; o job rodado duas vezes credita cada parcela uma única vez (`SettlementJobIntegrationTest`, branch `fix/db-01-liquidacao-por-parcela` do `orionpay.merchant.settlement`).
+
+### DB-02 · Saque usa saldo ainda não liquidado · P0 · M
+- **Problema:** `deductBalanceAtomic` debita de `ledger_account.balance` sem considerar `available_at`.
+- **O que fazer:** sacar só o saldo disponível (lançamentos com `available_at <= now()`), de forma atômica.
+- **Critérios de aceite:**
+  - [x] Resolvido pelo modelo do ADR 0001: recebível futuro não entra no saldo, então não pode ser sacado.
+  - [x] Teste concorrente: saques simultâneos não ultrapassam o disponível (`LedgerRepositoryAdapterTest`).
+
+### DB-03 · Sem migrations versionadas · P0 · G
+- **O que fazer:** Flyway com baseline do schema revisado; `ddl-auto` nunca `update`.
+- **Critérios de aceite:**
+  - [ ] Banco vazio + `./mvnw flyway:migrate` reproduz o schema; aplicação sobe com `ddl-auto: validate`.
+
+### DB-04 · Contabilidade sem partidas dobradas · P0 · G
+- **O que fazer:** journal com ≥ 2 lançamentos e débitos = créditos; `NOT NULL` e `CHECK` em `ledger_entry` (`type`, `amount > 0`, `account_id`).
+- **Critérios de aceite:**
+  - [ ] Teste: journal desbalanceado é rejeitado.
+  - [ ] Job de conciliação alerta journal desbalanceado.
+
+### DB-05 · `core.transaction` sem integridade · P0 · M
+- **O que fazer:** `NOT NULL` nas colunas obrigatórias, `CHECK (amount > 0 AND net_amount <= amount)`, NSU real do gRPC e unicidade de NSU.
+- **Critérios de aceite:**
+  - [ ] Migration aplicada sem violar os dados existentes.
+  - [ ] NSU gravado é o da adquirente, não o código de resposta.
+
+### DB-06 · Arredondamento de parcelas · P1 · P
+- **O que fazer:** alocar o resto dos centavos numa parcela; soma das parcelas == valor da venda.
+- **Critérios de aceite:**
+  - [ ] Teste de propriedade com valores e números de parcelas aleatórios.
+
+### DB-07 · Liquidações vencidas paradas · P1 · M
+- **O que fazer:** investigar o job de liquidação (2.570 vencidas em `PENDING`); booleanos `NOT NULL DEFAULT false`; alerta de pendências vencidas.
+
+### DB-08 · FKs faltando · P1 · P
+- **O que fazer:** FKs em `payout.merchant_id`, `auth_user.merchant_id`, `refresh_token.user_id`, `chargeback.transaction_id`, `transaction_event.transaction_id`, `transaction_status_projection.transaction_id`, `daily_merchant_summary.merchant_id`, `payout_instruction.merchant_id`.
+
+### DB-09 · Índices faltando · P1 · P
+- **O que fazer:** `transaction (merchant_id, created_at)`, `refresh_token (user_id)`, `outbox (status)`, `ledger_entry (account_id)`, `payout (merchant_id, status)`; remover índice duplicado de `backoffice_users (email)`.
+
+### DB-10 · Tipos monetários inconsistentes · P1 · M
+- **O que fazer:** padronizar precisão de valores e semântica das taxas (fração × percentual), documentado.
+
+### DB-11 · Status sem domínio · P1 · P
+- **O que fazer:** CHECKs em `settlement_entry.status`, `ledger_entry.type`, `outbox.type`, `payout_instruction.status`; alinhar `transaction_event.type` com `transaction.status`.
+
+### DB-12 · Lojistas sem cadastro completo · P1 · M
+- **O que fazer:** onboarding cria lojista + conta contábil + usuário na mesma transação; bloquear transação de lojista fora de `ACTIVE`.
+
+### DB-13 · Refresh token em claro · P1 · P
+- **O que fazer:** gravar só o hash do token.
+
+### DB-14 · Nome do portador gravado · P2 · P
+- **O que fazer:** avaliar necessidade (LGPD); mascarar ou cifrar se mantido.
+
+### DB-15 · Auditoria alterável e usuário superusuário · P1 · P
+- **O que fazer:** usuário de aplicação com privilégio mínimo; `audit_log` só `INSERT`/`SELECT`.
+
+### DB-16 · Banco compartilhado entre serviços · P2 · M
+- **O que fazer:** um usuário por serviço, com acesso só aos próprios schemas.
+
+### DB-17 · `backoffice_users.password` · P2 · P
+- **O que fazer:** confirmar hash e renomear para `password_hash`.
+
+### DB-18 · Datas sem fuso · P2 · M
+- **O que fazer:** migrar para `timestamptz`.
+
+---
+
 ## Ordem sugerida (sprints)
 
 | Sprint | Itens |
@@ -229,4 +311,5 @@ Regra geral: o `merchantId` vem **sempre do token JWT** (`SecurityContextService
 | **1: Estancar o risco** | SEC-01, SEC-02, SEC-03, SEC-04, SEC-05, FIN-01, FIN-02, BLD-01, BLD-05 (parcial) |
 | **2: Integridade** | SEC-06, SEC-07, FIN-03, FIN-04, FIN-05, MSG-01, MSG-02, BLD-02 |
 | **3: Robustez** | FIN-06, FIN-07, SEC-08, ARQ-04, ARQ-05, BLD-03 |
+| **Prioridade imediata (banco)** | DB-01, DB-02, depois DB-03, DB-04, DB-05, DB-06 |
 | **4: Saúde do código** | ARQ-01, ARQ-02, ARQ-03, ARQ-06, BLD-04 |
