@@ -31,6 +31,9 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class AuthenticationService {
 
+    /** Mesma mensagem que o Spring Security usa para senha errada. */
+    private static final String GENERIC_BAD_CREDENTIALS = "Bad credentials";
+
     private final AuthenticationManager authenticationManager;
     private final JpaUserDetailsService userDetailsService;
     private final JwtService jwtService;
@@ -63,19 +66,28 @@ public class AuthenticationService {
     public TokenResponse login(LoginRequest request, HttpServletRequest httpRequest) {
         String normalizedEmail = request.email().trim().toLowerCase();
         String ipAddress = resolveIp(httpRequest);
+        AuthenticatedUser user;
         try {
             authenticationManager.authenticate(
                     new UsernamePasswordAuthenticationToken(normalizedEmail, request.password())
             );
-            AuthenticatedUser user = (AuthenticatedUser) userDetailsService.loadUserByUsername(normalizedEmail);
-            revokeActiveRefreshTokens(user.getUserId());
-            TokenResponse response = issueTokens(user);
-            auditLogService.logLoginAttempt(normalizedEmail, "LOGIN_SUCCESS", "Autenticação realizada com sucesso", ipAddress);
-            return response;
+            user = (AuthenticatedUser) userDetailsService.loadUserByUsername(normalizedEmail);
         } catch (BadCredentialsException ex) {
             auditLogService.logLoginAttempt(normalizedEmail, "LOGIN_FAILURE", "Credenciais inválidas", ipAddress);
             throw ex;
         }
+
+        if (!canUseMerchantApp(user)) {
+            // Mesma resposta de senha errada: não revela que a conta existe nem o perfil dela.
+            auditLogService.logLoginAttempt(normalizedEmail, "LOGIN_DENIED",
+                    "Perfil " + user.getRole().name() + " sem acesso ao app do lojista", ipAddress);
+            throw new BadCredentialsException(GENERIC_BAD_CREDENTIALS);
+        }
+
+        revokeActiveRefreshTokens(user.getUserId());
+        TokenResponse response = issueTokens(user);
+        auditLogService.logLoginAttempt(normalizedEmail, "LOGIN_SUCCESS", "Autenticação realizada com sucesso", ipAddress);
+        return response;
     }
 
     @Transactional
@@ -99,7 +111,19 @@ public class AuthenticationService {
 
         storedToken.setRevoked(true);
         refreshTokenRepository.save(storedToken);
+
+        if (!canUseMerchantApp(user)) {
+            // Refresh token emitido antes do bloqueio: revogado acima e não renovado.
+            throw new BadCredentialsException("Refresh token inválido");
+        }
         return issueTokens(user);
+    }
+
+    /**
+     * Só lojistas usam este serviço. O admin opera pelo app de backoffice.
+     */
+    private boolean canUseMerchantApp(AuthenticatedUser user) {
+        return user.getRole() == UserRole.ROLE_MERCHANT;
     }
 
     public UUID resolveMerchantIdByEmail(String email) {

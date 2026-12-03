@@ -18,6 +18,8 @@ import orionpay.merchant.config.JwtService;
 import orionpay.merchant.config.SecurityConfig;
 import orionpay.merchant.domain.model.enums.UserRole;
 import orionpay.merchant.domain.service.AnticipationService;
+import orionpay.merchant.domain.service.AuthenticationService;
+import orionpay.merchant.domain.service.RegisterMerchantUseCase;
 import orionpay.merchant.domain.service.FinancialAgendaService;
 import orionpay.merchant.domain.service.GetDashboardSummaryUseCase;
 import orionpay.merchant.domain.service.GetPayoutHistoryUseCase;
@@ -50,7 +52,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
                 WithdrawController.class,
                 AnticipationController.class,
                 FinancialAgendaController.class,
-                DashboardController.class
+                DashboardController.class,
+                AuthController.class
         },
         excludeFilters = @ComponentScan.Filter(type = FilterType.ASSIGNABLE_TYPE, classes = JpaConfig.class)
 )
@@ -70,6 +73,8 @@ class MerchantOwnershipSecurityTest {
     @MockitoBean private PrepaymentUseCase prepaymentUseCase;
     @MockitoBean private FinancialAgendaService financialAgendaService;
     @MockitoBean private GetDashboardSummaryUseCase dashboardUseCase;
+    @MockitoBean private AuthenticationService authenticationService;
+    @MockitoBean private RegisterMerchantUseCase registerMerchantUseCase;
 
     private String tokenMerchantA;
     private String tokenAdmin;
@@ -241,6 +246,21 @@ class MerchantOwnershipSecurityTest {
                 .andExpect(status().isForbidden());
 
         verify(withdrawUseCase, never()).execute(any(), any(), any());
+    }
+
+    @Test
+    void shouldReturnForbidden_WhenAdminTokenCallsMe() throws Exception {
+        // token de admin emitido antes do bloqueio do login não abre nada no serviço
+        mockMvc.perform(get("/api/auth/me")
+                        .header("Authorization", bearer(tokenAdmin)))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void shouldReturnOk_WhenMerchantCallsMe() throws Exception {
+        mockMvc.perform(get("/api/auth/me")
+                        .header("Authorization", bearer(tokenMerchantA)))
+                .andExpect(status().isOk());
     }
 
     @Test
