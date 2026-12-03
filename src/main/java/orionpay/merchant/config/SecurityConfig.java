@@ -54,9 +54,9 @@ public class SecurityConfig {
                                 "/api/auth/register",
                                 "/api/v1/merchants/onboarding")
                         .permitAll()
-                        // API do portal do lojista: só ROLE_MERCHANT. O admin usa o backoffice.
-                        .requestMatchers("/api/v1/**").hasRole("MERCHANT")
-                        .anyRequest().authenticated()
+                        // Serviço do portal do lojista: só ROLE_MERCHANT. O admin usa o backoffice
+                        // e não faz login aqui (AuthenticationService); isto barra tokens antigos.
+                        .anyRequest().hasRole("MERCHANT")
                 )
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
                 .exceptionHandling(e -> e

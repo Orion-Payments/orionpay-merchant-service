@@ -52,5 +52,5 @@ O serviço tem 23 endpoints REST em 9 controllers. Os controllers ficam em
 - O serviço não expõe nenhum endpoint gRPC. O único `.proto`
   (`src/main/proto/acquirer_switch.proto`, com o método `AuthorizeTransaction`)
   define uma chamada que sai do serviço para o acquirer switch.
-- Todo `/api/v1/**` exige `ROLE_MERCHANT`: o admin não acessa este serviço (usa o backoffice).
+- Só lojistas usam este serviço: toda rota autenticada exige `ROLE_MERCHANT`, e o `/api/auth/login` recusa admin com o mesmo 401 de senha errada. O admin usa o app de backoffice.
 - Esta lista não inclui endpoints do Actuator ou do Swagger, se estiverem habilitados.

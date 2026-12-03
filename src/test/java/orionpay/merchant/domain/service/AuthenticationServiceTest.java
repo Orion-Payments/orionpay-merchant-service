@@ -118,4 +118,57 @@ class AuthenticationServiceTest {
         assertThrows(BadCredentialsException.class, () -> service.login(request, httpRequest));
         verify(auditLogService).logLoginAttempt(eq("test@test.com"), eq("LOGIN_FAILURE"), anyString(), eq("127.0.0.1"));
     }
+
+    // ---------------------------------------------------------------- admin não acessa o app do lojista (usa o backoffice)
+
+    @Test
+    void shouldRejectLoginWithGenericError_WhenUserIsAdmin() {
+        // Given: credenciais válidas de um admin
+        AuthenticatedUser admin = adminUser();
+        LoginRequest request = new LoginRequest("admin@orionpay.com.br", "senha-correta");
+        when(httpRequest.getRemoteAddr()).thenReturn("127.0.0.1");
+        when(userDetailsService.loadUserByUsername("admin@orionpay.com.br")).thenReturn(admin);
+
+        // When
+        BadCredentialsException ex = assertThrows(BadCredentialsException.class, () -> service.login(request, httpRequest));
+
+        // Then: mesma mensagem de senha errada (não revela que a conta existe), sem emitir tokens
+        assertThat(ex.getMessage()).isEqualTo("Bad credentials");
+        verify(jwtService, never()).generateAccessToken(any());
+        verify(jwtService, never()).generateRefreshToken(any());
+        verify(refreshTokenRepository, never()).save(any());
+        verify(auditLogService).logLoginAttempt(eq("admin@orionpay.com.br"), eq("LOGIN_DENIED"), anyString(), eq("127.0.0.1"));
+    }
+
+    @Test
+    void shouldRejectRefresh_WhenRefreshTokenBelongsToAdmin() {
+        // Given: refresh token de admin emitido antes do bloqueio
+        AuthenticatedUser admin = adminUser();
+        RefreshTokenEntity stored = new RefreshTokenEntity();
+        stored.setToken("admin-refresh");
+        stored.setUserId(admin.getUserId());
+        stored.setRevoked(false);
+        stored.setExpiresAt(LocalDateTime.now().plusDays(1));
+        AuthUserEntity adminEntity = new AuthUserEntity();
+        adminEntity.setId(admin.getUserId());
+        adminEntity.setEmail(admin.getUsername());
+        when(refreshTokenRepository.findByToken("admin-refresh")).thenReturn(Optional.of(stored));
+        when(authUserRepository.findById(admin.getUserId())).thenReturn(Optional.of(adminEntity));
+        when(userDetailsService.loadUserByUsername(admin.getUsername())).thenReturn(admin);
+        when(jwtService.isTokenValid("admin-refresh", admin, "refresh")).thenReturn(true); // token íntegro: só o perfil barra
+
+        // When / Then
+        assertThrows(BadCredentialsException.class, () -> service.refresh(new RefreshTokenRequest("admin-refresh")));
+        verify(jwtService, never()).generateAccessToken(any());
+    }
+
+    private AuthenticatedUser adminUser() {
+        AuthUserEntity entity = new AuthUserEntity();
+        entity.setId(UUID.randomUUID());
+        entity.setEmail("admin@orionpay.com.br");
+        entity.setPasswordHash("hash");
+        entity.setRole(UserRole.ROLE_ADMIN);
+        entity.setEnabled(true);
+        return new AuthenticatedUser(entity);
+    }
 }
