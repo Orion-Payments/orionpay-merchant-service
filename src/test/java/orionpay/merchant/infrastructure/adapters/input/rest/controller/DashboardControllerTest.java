@@ -12,7 +12,6 @@ import orionpay.merchant.config.JpaConfig;
 import orionpay.merchant.config.JpaUserDetailsService;
 import orionpay.merchant.config.SecurityConfig;
 import orionpay.merchant.domain.service.GetDashboardSummaryUseCase;
-import orionpay.merchant.infrastructure.adapters.output.persistence.reposittory.JpaDailySummaryRepository;
 import orionpay.merchant.infrastructure.adapters.output.persistence.reposittory.JpaAuthUserRepository;
 import orionpay.merchant.config.JwtAuthenticationFilter;
 import orionpay.merchant.infrastructure.adapters.input.rest.security.SecurityContextService;
@@ -35,9 +34,6 @@ class DashboardControllerTest {
 
     @MockitoBean
     private GetDashboardSummaryUseCase dashboardUseCase;
-
-    @MockitoBean
-    private JpaDailySummaryRepository dailySummaryRepository;
 
     @MockitoBean
     private JpaAuthUserRepository authUserRepository;

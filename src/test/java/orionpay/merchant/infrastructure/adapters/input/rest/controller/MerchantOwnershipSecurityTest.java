@@ -26,7 +26,6 @@ import orionpay.merchant.domain.service.WithdrawMoneyUseCase;
 import orionpay.merchant.infrastructure.adapters.input.rest.dto.WithdrawRequest;
 import orionpay.merchant.infrastructure.adapters.input.rest.security.SecurityContextService;
 import orionpay.merchant.infrastructure.adapters.output.persistence.entity.AuthUserEntity;
-import orionpay.merchant.infrastructure.adapters.output.persistence.reposittory.JpaDailySummaryRepository;
 
 import java.time.LocalDateTime;
 import java.util.UUID;
@@ -71,7 +70,6 @@ class MerchantOwnershipSecurityTest {
     @MockitoBean private PrepaymentUseCase prepaymentUseCase;
     @MockitoBean private FinancialAgendaService financialAgendaService;
     @MockitoBean private GetDashboardSummaryUseCase dashboardUseCase;
-    @MockitoBean private JpaDailySummaryRepository dailySummaryRepository;
 
     private String tokenMerchantA;
     private String tokenAdmin;
@@ -174,13 +172,11 @@ class MerchantOwnershipSecurityTest {
     }
 
     @Test
-    void shouldReturnForbidden_WhenMerchantRebuildsSummary() throws Exception {
-        // rebuild-summary é manutenção: só ROLE_ADMIN, nem para o próprio lojista
+    void shouldReturnNotFound_WhenRebuildSummaryIsCalled() throws Exception {
+        // rebuild-summary foi removido: manutenção passa a ser feita pelo backoffice
         mockMvc.perform(post("/api/v1/dashboard/{merchantId}/rebuild-summary", MERCHANT_A)
                         .header("Authorization", bearer(tokenMerchantA)))
-                .andExpect(status().isForbidden());
-
-        verify(dailySummaryRepository, never()).rebuildSummary(any());
+                .andExpect(status().isNotFound());
     }
 
     // ---------------------------------------------------------------- acesso legítimo continua funcionando
@@ -207,24 +203,44 @@ class MerchantOwnershipSecurityTest {
         verify(financialAgendaService).getAgenda(eq(MERCHANT_A), eq(2026), eq(9), eq(0), eq(10), any());
     }
 
+    // ---------------------------------------------------------------- admin não acessa o app do lojista (usa o backoffice)
+
     @Test
-    void shouldReturnOk_WhenAdminAccessesAnyMerchantAnticipation() throws Exception {
-        // When / Then: mesma regra já usada no DashboardController.getSummary
+    void shouldReturnForbidden_WhenAdminAccessesMerchantAnticipation() throws Exception {
+        // When / Then
         mockMvc.perform(get("/api/v1/merchants/{id}/anticipation/available", MERCHANT_B)
                         .header("Authorization", bearer(tokenAdmin)))
-                .andExpect(status().isOk());
+                .andExpect(status().isForbidden());
 
-        verify(anticipationService).getAvailableSettlements(MERCHANT_B);
+        verify(anticipationService, never()).getAvailableSettlements(any());
     }
 
     @Test
-    void shouldReturnOk_WhenAdminRebuildsSummary() throws Exception {
+    void shouldReturnForbidden_WhenAdminReadsMerchantDashboard() throws Exception {
         // When / Then
-        mockMvc.perform(post("/api/v1/dashboard/{merchantId}/rebuild-summary", MERCHANT_B)
+        mockMvc.perform(get("/api/v1/dashboard/{merchantId}/summary", MERCHANT_B)
                         .header("Authorization", bearer(tokenAdmin)))
-                .andExpect(status().isOk());
+                .andExpect(status().isForbidden());
 
-        verify(dailySummaryRepository).rebuildSummary(MERCHANT_B);
+        verify(dashboardUseCase, never()).execute(any(), any());
+    }
+
+    @Test
+    void shouldReturnForbidden_WhenAdminRequestsWithdraw() throws Exception {
+        // Given
+        String body = """
+                {"amount":100.00,"pixKey":"pix-key"}
+                """;
+
+        // When / Then: endpoint sem {id} na URL, que usa o lojista do token
+        mockMvc.perform(post("/api/v1/merchants/withdrawals")
+                        .header("Authorization", bearer(tokenAdmin))
+                        .header("X-Idempotency-Key", "idem-admin")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isForbidden());
+
+        verify(withdrawUseCase, never()).execute(any(), any(), any());
     }
 
     @Test

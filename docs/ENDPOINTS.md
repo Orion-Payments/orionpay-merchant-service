@@ -1,6 +1,6 @@
 # Endpoints — OrionPay Merchant Service
 
-O serviço tem 24 endpoints REST em 9 controllers. Os controllers ficam em
+O serviço tem 23 endpoints REST em 9 controllers. Os controllers ficam em
 `src/main/java/orionpay/merchant/infrastructure/adapters/input/rest/controller/`.
 
 ## Auth: `/api/auth` (`AuthController`)
@@ -39,7 +39,6 @@ O serviço tem 24 endpoints REST em 9 controllers. Os controllers ficam em
 | Método | Path |
 |---|---|
 | GET | `/api/v1/dashboard/{merchantId}/summary` |
-| POST | `/api/v1/dashboard/{merchantId}/rebuild-summary` |
 
 ## Liquidações: `/api/v1/settlements` (`SettlementController`)
 
@@ -53,4 +52,5 @@ O serviço tem 24 endpoints REST em 9 controllers. Os controllers ficam em
 - O serviço não expõe nenhum endpoint gRPC. O único `.proto`
   (`src/main/proto/acquirer_switch.proto`, com o método `AuthorizeTransaction`)
   define uma chamada que sai do serviço para o acquirer switch.
+- Todo `/api/v1/**` exige `ROLE_MERCHANT`: o admin não acessa este serviço (usa o backoffice).
 - Esta lista não inclui endpoints do Actuator ou do Swagger, se estiverem habilitados.

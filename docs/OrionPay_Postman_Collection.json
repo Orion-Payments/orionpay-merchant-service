@@ -354,24 +354,6 @@
               ]
             }
           }
-        },
-        {
-          "name": "Rebuild Dashboard Summary",
-          "request": {
-            "auth": {
-              "type": "bearer",
-              "bearer": [
-                { "key": "token", "value": "{{auth_token}}", "type": "string" }
-              ]
-            },
-            "method": "POST",
-            "header": [],
-            "url": {
-              "raw": "{{base_url}}/api/v1/dashboard/{{merchant_id}}/rebuild-summary",
-              "host": ["{{base_url}}"],
-              "path": ["api", "v1", "dashboard", "{{merchant_id}}", "rebuild-summary"]
-            }
-          }
         }
       ]
     },

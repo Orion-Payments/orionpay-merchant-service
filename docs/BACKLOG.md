@@ -36,7 +36,7 @@ Regra geral: o `merchantId` vem **sempre do token JWT** (`SecurityContextService
 - **O que fazer:** criar um helper único, por exemplo `SecurityContextService.assertOwnership(UUID)` ou um `@PreAuthorize("@ownership.check(#id)")`, e aplicar em todos esses endpoints. Restringir `rebuild-summary` a `ROLE_ADMIN`. Unificar a regra que hoje está duplicada à mão no `DashboardController.getSummary`.
 - **Critérios de aceite:**
   - [x] Um teste de 403 por endpoint (token de A, URL com o id de B). (`MerchantOwnershipSecurityTest`, via `SecurityContextService.assertCanAccessMerchant`)
-  - [ ] `ROLE_ADMIN` continua acessando qualquer lojista, se essa for a regra de negócio (confirmar com o PO). Implementado assim, mantendo a regra que já existia no `DashboardController.getSummary`; falta a confirmação do PO.
+  - [x] ~~`ROLE_ADMIN` continua acessando qualquer lojista~~ Decisão (2026-12-02): o admin **não** acessa este serviço; o controle dele fica no app de backoffice. `/api/v1/**` exige `ROLE_MERCHANT` no `SecurityConfig` e o `rebuild-summary` foi removido.
 
 ### SEC-04 · Detalhe de liquidação sem verificação de dono · P0 · P
 - **Problema:** `GET /merchants/agenda/{settlementId}/detail` devolve o detalhe de qualquer liquidação.

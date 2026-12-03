@@ -22,17 +22,17 @@ public class SecurityContextService {
     }
 
     /**
-     * Garante que o usuário autenticado pode operar sobre o lojista {@code merchantId}
-     * recebido na URL (SEC-03). ROLE_ADMIN acessa qualquer lojista; os demais só o próprio.
+     * Garante que o {@code merchantId} recebido na URL é o lojista do token (SEC-03).
+     * Só ROLE_MERCHANT opera aqui; o admin não acessa o app do lojista (usa o backoffice).
+     * O SecurityConfig já barra outros perfis em /api/v1/**; esta checagem é a segunda camada.
      *
-     * @throws ForbiddenException se o lojista do token for diferente do solicitado
+     * @throws ForbiddenException se o usuário não for lojista ou o lojista for outro
      */
     public void assertCanAccessMerchant(UUID merchantId) {
         AuthenticatedUser user = getCurrentUser();
-        if (user.getRole() == UserRole.ROLE_ADMIN) {
-            return;
-        }
-        if (user.getMerchantId() == null || !user.getMerchantId().equals(merchantId)) {
+        if (user.getRole() != UserRole.ROLE_MERCHANT
+                || user.getMerchantId() == null
+                || !user.getMerchantId().equals(merchantId)) {
             throw new ForbiddenException("Acesso negado aos dados de outro lojista.");
         }
     }
