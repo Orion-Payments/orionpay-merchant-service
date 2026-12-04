@@ -20,7 +20,6 @@ import orionpay.merchant.config.JpaConfig;
 import orionpay.merchant.infrastructure.adapters.input.rest.dto.AnticipationRequest;
 import orionpay.merchant.infrastructure.adapters.output.persistence.LedgerRepositoryAdapter;
 import orionpay.merchant.infrastructure.adapters.output.persistence.mapper.LedgerMapperImpl;
-import orionpay.merchant.infrastructure.adapters.output.persistence.reposittory.JpaLedgerEntryRepository;
 
 import java.math.BigDecimal;
 import java.sql.Timestamp;
@@ -69,7 +68,6 @@ class PrepaymentUseCaseIntegrationTest {
     @Autowired private PrepaymentUseCase prepaymentUseCase;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private LedgerRepositoryAdapter ledgerRepository;
-    @Autowired private JpaLedgerEntryRepository ledgerEntryRepository;
 
     private UUID merchantId;
     private UUID accountId;
@@ -143,7 +141,8 @@ class PrepaymentUseCaseIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT balance FROM accounting.ledger_account WHERE id = ?", BigDecimal.class, accountId))
                 .isEqualByComparingTo("975.00");
         assertThat(ledgerRepository.findRealAvailableBalance(merchantId)).isEqualByComparingTo("975.00");
-        assertThat(ledgerEntryRepository.getBalances(merchantId).getAvailableBalance()).isEqualByComparingTo("975.00");
+        // FIN-11: o mesmo caminho do dashboard, com o horário da aplicação (o relógio do Postgres do Docker anda ~1 s atrás)
+        assertThat(ledgerRepository.getLedgerBalances(merchantId).getAvailableBalance()).isEqualByComparingTo("975.00");
     }
 
     @Test

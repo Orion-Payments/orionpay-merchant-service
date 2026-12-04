@@ -111,6 +111,12 @@ Regra geral: o `merchantId` vem **sempre do token JWT** (`SecurityContextService
 - **Critérios de aceite:**
   - [ ] Teste: parcela antecipada tem `prepayment_batch_id` igual ao lote citado no `ledger_entry`.
 
+### FIN-11 · Saldo comparava available_at com o relógio do banco · P1 · P ✅
+- **Problema:** `available_at` é gravado com o relógio da aplicação, mas as somas do razão (saldo do dashboard, checagem do estorno, a receber) comparavam com `NOW()`/`CURRENT_TIMESTAMP` do banco. Com o relógio do banco atrasado, um crédito "disponível agora" (ex.: antecipação) ficava fora do saldo até os relógios se cruzarem. Achado pelo teste do FIN-08, que oscilava: o Postgres do Docker anda ~1 s atrás do Windows.
+- **Critérios de aceite:**
+  - [x] As quatro consultas recebem `:now` da aplicação (`LedgerRepositoryAdapter`).
+  - [x] `PrepaymentUseCaseIntegrationTest` estável (3 rodadas seguidas).
+
 ### FIN-06 · Idempotência não separa lojistas · P2 · P
 - **Problema:** a chave `idemp:{key}` é global, então lojistas diferentes podem colidir ou ler a resposta um do outro.
 - **O que fazer:** usar o prefixo `idemp:{operacao}:{merchantId}:{key}`.
