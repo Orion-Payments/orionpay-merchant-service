@@ -1,6 +1,5 @@
 package orionpay.merchant.infrastructure.adapters.output.grpc;
 
-import com.google.protobuf.util.JsonFormat;
 import com.orionpay.merchant.grpc.acquirerswitch.v1.AcquiringSwitchServiceGrpc;
 import com.orionpay.merchant.grpc.acquirerswitch.v1.AuthorizeRequest;
 import com.orionpay.merchant.grpc.acquirerswitch.v1.AuthorizeResponse;
@@ -28,7 +27,9 @@ public class AcquiringSwitchGrpcAdapter implements AcquiringSwitchPort {
     public Optional<Authorization.Result> authorizeTransaction(Authorization.Request domainRequest) {
         AuthorizeRequest grpcRequest = toGrpcRequest(domainRequest);
         try {
-            log.info("Sending gRPC AuthorizeRequest to switch: {}", JsonFormat.printer().omittingInsignificantWhitespace().print(grpcRequest));
+            // SEC-06: nunca logar a requisição inteira (ela leva o PAN completo e o PIN block).
+            log.info("Enviando autorização ao switch: id={} terminal={} valor={} cartão={}",
+                    grpcRequest.getId(), grpcRequest.getTerminalId(), grpcRequest.getAmount(), grpcRequest.getPanMasked());
 
             AuthorizeResponse grpcResponse = blockingStub
                     .withDeadlineAfter(20, TimeUnit.SECONDS)

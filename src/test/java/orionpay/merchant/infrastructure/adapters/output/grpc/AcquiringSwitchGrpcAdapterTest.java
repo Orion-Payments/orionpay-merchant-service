@@ -22,6 +22,7 @@ import static org.mockito.Mockito.when;
 /**
  * DB-05: o NSU gravado é o que o switch devolve; o código de resposta nunca ocupa o lugar do NSU.
  */
+@org.junit.jupiter.api.extension.ExtendWith(org.springframework.boot.test.system.OutputCaptureExtension.class)
 class AcquiringSwitchGrpcAdapterTest {
 
     private AcquiringSwitchServiceGrpc.AcquiringSwitchServiceBlockingStub stub;
@@ -51,6 +52,17 @@ class AcquiringSwitchGrpcAdapterTest {
         assertThat(result.get().getResponseCode()).isEqualTo("00");
         assertThat(result.get().getNsuAcquirer()).isNull();
         assertThat(result.get().getNsuBrand()).isNull();
+    }
+
+    /** SEC-06: o log do envio ao switch não pode conter o PAN (antes logava o JSON inteiro da requisição). */
+    @Test
+    void shouldNotLogFullPan_WhenSendingToSwitch(org.springframework.boot.test.system.CapturedOutput output) {
+        when(stub.authorizeTransaction(any(AuthorizeRequest.class))).thenReturn(AuthorizeResponse.newBuilder()
+                .setTransactionId(UUID.randomUUID().toString()).setStatusCode("00").build());
+
+        adapter.authorizeTransaction(request());
+
+        assertThat(output.getAll()).doesNotContain("4111111111111111");
     }
 
     @Test

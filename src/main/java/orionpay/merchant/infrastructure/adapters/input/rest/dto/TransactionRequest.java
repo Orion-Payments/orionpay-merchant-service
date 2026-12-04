@@ -55,6 +55,20 @@ public record TransactionRequest(
         @Pattern(regexp = "^[0-9A-Fa-f]{16}$", message = "O PIN Block deve ser um valor hexadecimal de 16 caracteres.") // <-- Validação de formato Hex
         String pinBlock
 ) {
+        /** SEC-06: o toString padrão do record imprimiria PAN, CVV e PIN block em log e em mensagem de exceção. */
+        @Override
+        public String toString() {
+                return "TransactionRequest[amount=" + amount + ", productType=" + productType + ", installments=" + installments
+                        + ", terminalSn=" + terminalSn + ", entryMode=" + entryMode + ", cardBrand=" + cardBrand
+                        + ", card=" + maskPan(cardNumber) + ", cvv=" + (cvv == null ? "null" : "***")
+                        + ", pinBlock=" + (pinBlock == null ? "null" : "***") + "]";
+        }
+
+        private static String maskPan(String pan) {
+                if (pan == null || pan.length() < 10) return pan == null ? "null" : "***";
+                return pan.substring(0, 6) + "*".repeat(pan.length() - 10) + pan.substring(pan.length() - 4);
+        }
+
         public String cardBin() {
                 if (cardNumber == null || cardNumber.length() < 6) return null;
                 return cardNumber.substring(0, 6);

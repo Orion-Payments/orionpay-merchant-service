@@ -82,5 +82,5 @@ management:
 grpc:
   client:
     adquiring-switch-service:
-      address: 'static://172.17.78.17:50051'
-      negotiation-type: plaintext
+      address: ${SWITCH_GRPC_ADDRESS:static://172.17.78.17:50051}
+      negotiation-type: plaintext # SEC-06: só no profile local; os demais usam TLS

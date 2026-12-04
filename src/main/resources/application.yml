@@ -95,11 +95,18 @@ monitoring:
     password: ${MONITORING_PASSWORD:ChangeThisPasswordInProd}
 
 # --- gRPC Client Configuration ---
+# SEC-06: o canal com o switch leva o PAN completo -> TLS obrigatório fora do profile local.
+# SWITCH_GRPC_ADDRESS     ex.: static://switch.interno:50051
+# SWITCH_GRPC_TRUST_CERT  CA que assinou o certificado do switch (ex.: file:/etc/orionpay/switch-ca.crt)
+# SWITCH_GRPC_AUTHORITY   nome no certificado do switch (SAN), se diferente do host do endereço
 grpc:
   client:
     adquiring-switch-service:
-      address: 'static://172.17.78.17:50051'
-      negotiation-type: plaintext
+      address: ${SWITCH_GRPC_ADDRESS:static://localhost:50051}
+      negotiation-type: TLS
+      security:
+        trust-cert-collection: ${SWITCH_GRPC_TRUST_CERT:}
+        authority-override: ${SWITCH_GRPC_AUTHORITY:orionpay-switch}
 # FIN-09: ISPB do participante PIX usado no id fim a fim dos saques (8 dígitos). 00000000 = placeholder local.
 orionpay:
   pix:
