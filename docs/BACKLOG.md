@@ -275,7 +275,13 @@ Detalhes e evidências de cada item em `docs/AVALIACAO_BANCO_DADOS.md`.
   - [ ] Migration aplicada sem violar os dados existentes (NOT NULL, CHECK, unicidade de NSU).
   - [x] NSU gravado é o da adquirente, não o código de resposta: contrato gRPC com `nsu_acquirer`, `nsu_brand` e `authorization_code`; venda aprovada sem NSU ou código de autorização é recusada (`AcquiringSwitchGrpcAdapterTest`, `AuthorizeTransactionUseCaseTest`).
   - [ ] **Dependência:** o `orionpay-switch-adq` precisa preencher esses campos no `AuthorizeResponse` antes do deploy deste serviço.
+  - [x] O `orionpay-switch-adq` devolve NSU (STAN), RRN e código de autorização (PR #1 do switch); o simulador `gateway-visa` devolve DE 37/38 nas aprovações (PR #1 do simulador). Validado no teste ponta a ponta de 2026-12-03.
+  - [ ] Preencher `core.transaction.terminal_id` (FK) com o terminal validado; hoje só o serial é gravado.
   - [ ] Unicidade de NSU: definir o escopo. Hoje o switch usa o STAN (campo 11, 6 dígitos, reinicia) como NSU da adquirente; o campo 38 que ele grava como "NSU da bandeira" é, no ISO 8583, o código de autorização.
+
+### DB-05a · Consultas que leem `core.transaction` sem filtrar status · P2 · P
+- **Problema:** desde o FIN-03 as vendas negadas ficam gravadas. `JpaTransactionRepository.getSummaryByPeriod` soma `amount` de todas as transações (inclusive `DECLINED`) e junta a agenda por status antigos (`PENDING`, `SETTLED`); hoje não tem chamador. `JpaDailySummaryRepository.rebuildSummary` também lê `core.transaction` e ficou sem endpoint.
+- **O que fazer:** filtrar `status = 'APPROVED'` (e os status atuais da agenda: `SCHEDULED`, `PAID`, `ANTICIPATED`) ou remover as consultas sem uso.
 
 ### DB-06 · Arredondamento de parcelas · P1 · P
 - **O que fazer:** alocar o resto dos centavos numa parcela; soma das parcelas == valor da venda.
