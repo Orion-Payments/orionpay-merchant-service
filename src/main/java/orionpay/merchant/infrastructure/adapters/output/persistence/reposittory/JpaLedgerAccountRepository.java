@@ -22,4 +22,9 @@ public interface JpaLedgerAccountRepository extends JpaRepository<LedgerAccountE
     @Modifying
     @Query("UPDATE LedgerAccountEntity a SET a.balance = a.balance - :amount, a.version = a.version + 1, a.lastUpdate = CURRENT_TIMESTAMP WHERE a.merchantId = :merchantId AND a.balance >= :amount")
     int deductBalanceAtomic(@Param("merchantId") UUID merchantId, @Param("amount") BigDecimal amount);
+
+    /** FIN-02: crédito atômico, simétrico ao débito (sem ler-alterar-gravar). */
+    @Modifying
+    @Query("UPDATE LedgerAccountEntity a SET a.balance = a.balance + :amount, a.version = a.version + 1, a.lastUpdate = CURRENT_TIMESTAMP WHERE a.merchantId = :merchantId")
+    int creditBalanceAtomic(@Param("merchantId") UUID merchantId, @Param("amount") BigDecimal amount);
 }

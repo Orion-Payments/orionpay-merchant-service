@@ -67,6 +67,7 @@ class LedgerRepositoryAdapterTest {
 
     @Autowired private LedgerRepositoryAdapter adapter;
     @Autowired private JdbcTemplate jdbcTemplate;
+    @Autowired private org.springframework.transaction.PlatformTransactionManager transactionManager;
     @Autowired private JpaLedgerEntryRepository ledgerEntryRepository; // flush com tradução de exceção do Spring, como na aplicação
 
     private LedgerAccount account;
@@ -113,6 +114,7 @@ class LedgerRepositoryAdapterTest {
     @Test
     @Transactional(propagation = Propagation.NOT_SUPPORTED) // cada thread com a própria transação, como em produção
     void shouldNeverOverdraw_WhenWithdrawalsRunConcurrently() throws Exception {
+        org.springframework.transaction.support.TransactionTemplate tx = new org.springframework.transaction.support.TransactionTemplate(transactionManager);
         // Given: saldo liberado de R$ 100,00 e 10 saques simultâneos de R$ 30,00
         jdbcTemplate.update("UPDATE accounting.ledger_account SET balance = 100.00 WHERE id = ?", account.getAccountId());
         int threads = 10;
@@ -122,7 +124,8 @@ class LedgerRepositoryAdapterTest {
         for (int i = 0; i < threads; i++) {
             results.add(pool.submit(() -> {
                 start.await();
-                return adapter.deductBalanceAtomic(account.getMerchantId(), new BigDecimal("30.00"));
+                // FIN-01: o débito exige a transação de quem chama (Propagation.MANDATORY), como no WithdrawalLedgerService
+                return tx.execute(status -> adapter.deductBalanceAtomic(account.getMerchantId(), new BigDecimal("30.00")));
             }));
         }
 

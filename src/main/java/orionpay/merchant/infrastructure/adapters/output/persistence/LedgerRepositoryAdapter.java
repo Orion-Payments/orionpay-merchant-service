@@ -122,9 +122,19 @@ public class LedgerRepositoryAdapter implements LedgerRepository {
         return jpaLedgerEntryRepository.getBalances(merchantId);
     }
 
+    /**
+     * FIN-01: MANDATORY. O débito precisa da transação de quem chama (WithdrawalLedgerService.reserve), para
+     * voltar junto se o saque ou o lançamento falharem. Antes abria transação própria e fazia commit sozinho.
+     */
     @Override
-    @Transactional // Garante que a operação de dedução atômica seja transacional
+    @org.springframework.transaction.annotation.Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
     public int deductBalanceAtomic(UUID merchantId, BigDecimal amount) {
         return jpaLedgerAccountRepository.deductBalanceAtomic(merchantId, amount);
+    }
+
+    @Override
+    @org.springframework.transaction.annotation.Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public int creditBalanceAtomic(UUID merchantId, BigDecimal amount) {
+        return jpaLedgerAccountRepository.creditBalanceAtomic(merchantId, amount);
     }
 }
