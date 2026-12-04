@@ -1,6 +1,6 @@
 package orionpay.merchant.domain.service;
 
-import jakarta.transaction.Transactional;
+import org.springframework.transaction.annotation.Transactional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.log4j.Log4j2;
 import org.springframework.cache.annotation.CacheEvict;
@@ -9,6 +9,7 @@ import orionpay.merchant.application.ports.output.AcquiringSwitchPort;
 import orionpay.merchant.application.ports.output.EventPublisherPort;
 import orionpay.merchant.domain.excepion.DomainException;
 import orionpay.merchant.domain.excepion.ForbiddenException;
+import orionpay.merchant.domain.excepion.TransactionDeclinedException;
 import orionpay.merchant.domain.model.enums.TerminalStatus;
 import orionpay.merchant.domain.model.*;
 import orionpay.merchant.infrastructure.adapters.input.rest.dto.TransactionRequest;
@@ -39,7 +40,9 @@ public class AuthorizeTransactionUseCase {
     /**
      * @param merchantId lojista autenticado, vindo do token (SEC-02). Nunca do corpo da requisição.
      */
-    @Transactional
+    // FIN-03: a recusa grava a transação DECLINED e lança TransactionDeclinedException, que não desfaz
+    // a gravação. Qualquer outra exceção desfaz tudo (venda aprovada sem evento no outbox não fica salva).
+    @Transactional(noRollbackFor = TransactionDeclinedException.class)
     @CacheEvict(value = "dashboard_summary", allEntries = true)
     public TransactionResponse execute(UUID merchantId, TransactionRequest request, String idempotencyKey) {
         // SEC-02: o terminal precisa ser do lojista do token e estar ativo. Validado antes da trava de
@@ -86,7 +89,7 @@ public class AuthorizeTransactionUseCase {
                 transaction.decline(errorMsg);
                 transactionRepository.save(transaction);
                 idempotencyService.saveError(idempotencyKey, errorMsg);
-                throw new DomainException(errorMsg, "COMMUNICATION_FAILURE");
+                throw new TransactionDeclinedException(errorMsg, "COMMUNICATION_FAILURE");
             }
 
             Authorization.Result authResult = authResultOpt.get();
@@ -98,7 +101,7 @@ public class AuthorizeTransactionUseCase {
                 transaction.decline(errorMsg);
                 transactionRepository.save(transaction);
                 idempotencyService.saveError(idempotencyKey, errorMsg);
-                throw new DomainException(errorMsg);
+                throw new TransactionDeclinedException(errorMsg, "TRANSACTION_DECLINED");
             }
 
             // DB-05: aprovação exige o NSU e o código de autorização reais devolvidos pelo switch.
@@ -109,7 +112,7 @@ public class AuthorizeTransactionUseCase {
                 transaction.decline(errorMsg);
                 transactionRepository.save(transaction);
                 idempotencyService.saveError(idempotencyKey, errorMsg);
-                throw new DomainException(errorMsg, "AUTHORIZATION_DATA_MISSING");
+                throw new TransactionDeclinedException(errorMsg, "AUTHORIZATION_DATA_MISSING");
             }
 
             transaction.calculateNetValue(pricing.getMdrPercentage());
