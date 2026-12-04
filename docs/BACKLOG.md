@@ -142,7 +142,7 @@ Regra geral: o `merchantId` vem **sempre do token JWT** (`SecurityContextService
 
 ## Épico 3: Dados sensíveis e segredos
 
-### SEC-06 · PAN completo trafega em claro via gRPC · P0 · G
+### SEC-06 · PAN completo trafega em claro via gRPC · P0 · G ✅
 - **Problema:** `AuthorizeTransactionUseCase.toAuthorizationRequest` envia `request.cardNumber()` com `negotiation-type: plaintext` para um IP fixo no código. O DTO ainda aceita CVV.
 - **O que fazer:**
   - Ligar TLS (mTLS de preferência) no canal gRPC e tirar o endereço do yml (via variável de ambiente).
@@ -150,9 +150,9 @@ Regra geral: o `merchantId` vem **sempre do token JWT** (`SecurityContextService
   - Garantir que PAN e CVV nunca sejam gravados nem logados (auditar `toString` dos records e logs de exceção).
   - Fazer o `TransactionRequest.toString()` mascarar `cardNumber`, `cvv` e `pinBlock`.
 - **Critérios de aceite:**
-  - [ ] Canal gRPC com TLS em todos os profiles, exceto `local`.
-  - [ ] Teste: `TransactionRequest.toString()` não contém o PAN.
-  - [ ] Nenhuma coluna guarda o PAN completo.
+  - [x] Canal gRPC com TLS em todos os profiles, exceto `local`: endereço, CA e nome do certificado por ambiente (`SWITCH_GRPC_ADDRESS`, `SWITCH_GRPC_TRUST_CERT`, `SWITCH_GRPC_AUTHORITY`); switch com `grpc_tls` (switch PR #3). Validado com venda real por TLS (`GrpcChannelConfigTest`).
+  - [x] Teste: `TransactionRequest.toString()` e `Authorization.Request.toString()` não contêm PAN, CVV nem PIN block (`CardDataLeakTest`); o log do envio ao switch não contém o PAN (antes logava o JSON inteiro da requisição gRPC, com o PAN, a cada venda).
+  - [x] Nenhuma coluna guarda o PAN completo (conferido no schema de 2026-12-04: só `card_bin` e `card_last_four`). Fica em aberto avaliar PAN cifrado desde o POS ou token (decisão de produto).
 
 ### SEC-07 · Segredos com valor padrão no `application.yml` · P1 · P
 - **Problema:** JWT secret, senhas do banco e do RabbitMQ, senha de monitoramento e e-mail do SMTP estão commitados.
