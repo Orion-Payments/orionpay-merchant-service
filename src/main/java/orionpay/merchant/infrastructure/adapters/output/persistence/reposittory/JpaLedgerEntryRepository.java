@@ -20,11 +20,16 @@ public interface JpaLedgerEntryRepository extends JpaRepository<LedgerEntryEntit
 
     boolean existsByCorrelationIdAndType(UUID correlationId, EntryType type);
 
+    /**
+     * Saldo disponível pela soma do razão.
+     * FIN-08: PREPAYMENT_FEE NÃO entra na soma. O PREPAYMENT_CREDIT já é lançado líquido da taxa
+     * (ver PrepaymentUseCase); o PREPAYMENT_FEE só registra a taxa retida. Somar os dois descontava a taxa duas vezes.
+     */
     @Query("""
        SELECT COALESCE(SUM(
-           CASE 
-               WHEN e.type IN ('CREDIT', 'PREPAYMENT_CREDIT', 'WITHDRAWAL_REVERSAL', 'REFUND_REVERSAL') AND e.availableAt <= CURRENT_TIMESTAMP THEN e.amount 
-               WHEN e.type IN ('DEBIT', 'WITHDRAWAL_COMPLETED', 'PREPAYMENT_FEE', 'REFUND_DEBIT') AND e.availableAt <= CURRENT_TIMESTAMP THEN -e.amount 
+           CASE
+               WHEN e.type IN ('CREDIT', 'PREPAYMENT_CREDIT', 'WITHDRAWAL_REVERSAL', 'REFUND_REVERSAL') AND e.availableAt <= CURRENT_TIMESTAMP THEN e.amount
+               WHEN e.type IN ('DEBIT', 'WITHDRAWAL_COMPLETED', 'REFUND_DEBIT') AND e.availableAt <= CURRENT_TIMESTAMP THEN -e.amount
                ELSE 0 
            END
        ), 0)
@@ -45,7 +50,8 @@ public interface JpaLedgerEntryRepository extends JpaRepository<LedgerEntryEntit
             (SELECT COALESCE(SUM(
                 CASE 
                     WHEN le.type IN ('CREDIT', 'PREPAYMENT_CREDIT', 'WITHDRAWAL_REVERSAL', 'REFUND_REVERSAL') AND le.available_at <= NOW() THEN le.amount
-                    WHEN le.type IN ('DEBIT', 'WITHDRAWAL_COMPLETED', 'PREPAYMENT_FEE', 'REFUND_DEBIT') AND le.available_at <= NOW() THEN -le.amount
+                    -- FIN-08: PREPAYMENT_FEE fica de fora (o PREPAYMENT_CREDIT já é líquido da taxa)
+                    WHEN le.type IN ('DEBIT', 'WITHDRAWAL_COMPLETED', 'REFUND_DEBIT') AND le.available_at <= NOW() THEN -le.amount
                     ELSE 0 
                 END
             ), 0) FROM accounting.ledger_entry le JOIN accounting.ledger_account la ON le.account_id = la.id WHERE la.merchant_id = :merchantId) as availableBalance,

@@ -20,6 +20,7 @@ import orionpay.merchant.config.JpaConfig;
 import orionpay.merchant.infrastructure.adapters.input.rest.dto.AnticipationRequest;
 import orionpay.merchant.infrastructure.adapters.output.persistence.LedgerRepositoryAdapter;
 import orionpay.merchant.infrastructure.adapters.output.persistence.mapper.LedgerMapperImpl;
+import orionpay.merchant.infrastructure.adapters.output.persistence.reposittory.JpaLedgerEntryRepository;
 
 import java.math.BigDecimal;
 import java.sql.Timestamp;
@@ -67,6 +68,8 @@ class PrepaymentUseCaseIntegrationTest {
 
     @Autowired private PrepaymentUseCase prepaymentUseCase;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private LedgerRepositoryAdapter ledgerRepository;
+    @Autowired private JpaLedgerEntryRepository ledgerEntryRepository;
 
     private UUID merchantId;
     private UUID accountId;
@@ -116,12 +119,31 @@ class PrepaymentUseCaseIntegrationTest {
         assertThat(succeeded).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT balance FROM accounting.ledger_account WHERE id = ?", BigDecimal.class, accountId))
                 .isEqualByComparingTo("975.00");
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM accounting.ledger_entry WHERE type = 'PREPAYMENT_CREDIT'", Integer.class))
+        // Filtra pela conta deste teste: outros testes da classe também antecipam no mesmo banco.
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM accounting.ledger_entry WHERE type = 'PREPAYMENT_CREDIT' AND account_id = ?", Integer.class, accountId))
                 .isEqualTo(1);
-        assertThat(jdbc.queryForObject("SELECT reference_key FROM accounting.ledger_entry WHERE type = 'PREPAYMENT_CREDIT'", String.class))
+        assertThat(jdbc.queryForObject("SELECT reference_key FROM accounting.ledger_entry WHERE type = 'PREPAYMENT_CREDIT' AND account_id = ?", String.class, accountId))
                 .isEqualTo("PREPAYMENT_CREDIT:" + installment);
         assertThat(jdbc.queryForObject("SELECT status FROM ops.settlement_entry WHERE id = ?", String.class, installment))
                 .isEqualTo("ANTICIPATED");
+    }
+
+    /**
+     * FIN-08: o crédito da antecipação já entra líquido da taxa; PREPAYMENT_FEE é só o registro da taxa retida.
+     * As somas do razão (dashboard e checagem de saldo do estorno) descontavam a taxa de novo.
+     * Visto no teste ponta a ponta de 04/12: conta R$ 287,41 x dashboard R$ 286,81 (taxa de R$ 0,60 duas vezes).
+     */
+    @Test
+    void shouldReportSameAvailableBalanceEverywhere_AfterAnticipation() {
+        // Given: parcela de R$ 1.000,00 antecipada (custo R$ 25,00, crédito líquido R$ 975,00)
+        UUID installment = scheduledInstallment("1000.00", 30);
+        prepaymentUseCase.execute(merchantId, new AnticipationRequest(List.of(installment)));
+
+        // Then: conta, soma do razão (estorno) e dashboard mostram o mesmo saldo disponível
+        assertThat(jdbc.queryForObject("SELECT balance FROM accounting.ledger_account WHERE id = ?", BigDecimal.class, accountId))
+                .isEqualByComparingTo("975.00");
+        assertThat(ledgerRepository.findRealAvailableBalance(merchantId)).isEqualByComparingTo("975.00");
+        assertThat(ledgerEntryRepository.getBalances(merchantId).getAvailableBalance()).isEqualByComparingTo("975.00");
     }
 
     @Test

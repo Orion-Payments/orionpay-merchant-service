@@ -111,6 +111,13 @@ Regra geral: o `merchantId` vem **sempre do token JWT** (`SecurityContextService
 - **Critérios de aceite:**
   - [ ] ADR registrado em `docs/adr/`.
   - [ ] Job de conciliação que loga/alerta divergências.
+- Caso concreto já corrigido: FIN-08.
+
+### FIN-08 · Taxa de antecipação descontada duas vezes no saldo calculado pelo razão · P1 · P ✅
+- **Problema:** o `PrepaymentUseCase` lança o `PREPAYMENT_CREDIT` já líquido da taxa e grava o `PREPAYMENT_FEE` só como registro. As duas somas do razão (`getBalances`, usada pelo dashboard, e `calculateRealAvailableBalance`, usada na checagem de saldo do estorno) subtraíam o `PREPAYMENT_FEE` de novo. No teste ponta a ponta de 04/12 a conta tinha R$ 287,41 e o dashboard mostrava R$ 286,81.
+- **Critérios de aceite:**
+  - [x] `PREPAYMENT_FEE` fora das duas somas, com comentário no `EntryType`.
+  - [x] Teste com Postgres real: depois de antecipar, a conta, a soma do estorno e o dashboard mostram o mesmo saldo (`PrepaymentUseCaseIntegrationTest`).
 
 ---
 
