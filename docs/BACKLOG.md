@@ -102,7 +102,7 @@ Regra geral: o `merchantId` vem **sempre do token JWT** (`SecurityContextService
 - **Problema:** `accounting.payout.external_reference` fica vazio, então o payout não tem como consultar o banco sobre um saque preso; a consulta hoje é simulada (ADR 0002).
 - **O que fazer:** gravar o end-to-end id / txid devolvido (ou gerado para) o PIX em `external_reference` antes de chamar o banco, e usar esse id na consulta do payout.
 - **Critérios de aceite:**
-  - [ ] Saque grava `external_reference` antes do PIX.
+  - [x] Saque grava `external_reference` (id fim a fim do PIX, `PixEndToEndIdGenerator`, ISPB em `orionpay.pix.ispb`) antes do PIX e envia o mesmo id.
   - [ ] Payout consulta o banco por esse id.
 
 ### FIN-06 · Idempotência não separa lojistas · P2 · P
