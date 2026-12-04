@@ -1,3 +1,5 @@
+-- V4 (antes database/fix_db01_estorno_credito_autorizacao.sql). Sem BEGIN/COMMIT: o Flyway já roda a migration numa transação.
+-- Idempotente: só estorna créditos que ainda não têm o DB01_REVERSAL correspondente.
 -- DB-01: estorna os créditos feitos na AUTORIZAÇÃO pelo fluxo antigo do merchant-service.
 -- Pelo modelo novo, o saldo só recebe dinheiro liberado (liquidação por parcela e antecipação);
 -- esses créditos antecipavam recebíveis e, quando a parcela era paga, o settlement-service creditava de novo.
@@ -6,9 +8,8 @@
 --   'Liquidação Parcela <n> - Transação: <id>'
 -- Para cada um: novo journal + lançamento DEBIT de estorno + baixa no saldo, tudo numa transação.
 -- Idempotente: reference_key 'DB01_REVERSAL:<id do crédito original>' impede estornar duas vezes.
--- Pré-requisito: database/migration_db01_ledger_reference_key.sql aplicada.
+-- Pré-requisito: V2__ledger_reference_key.sql aplicada.
 
-BEGIN;
 
 CREATE TEMP TABLE db01_creditos ON COMMIT DROP AS
 SELECT le.id AS credito_id, le.account_id, le.amount, le.correlation_id, gen_random_uuid() AS journal_id
@@ -34,4 +35,3 @@ WHERE la.id = t.account_id;
 
 SELECT count(*) AS creditos_estornados, COALESCE(SUM(amount), 0) AS valor_estornado FROM db01_creditos;
 
-COMMIT;

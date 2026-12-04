@@ -39,7 +39,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * DB-01: o banco rejeita o segundo lançamento do mesmo fato (mesmo tipo + mesma referência).
- * Roda contra Postgres real com o índice da migration database/migration_db01_ledger_reference_key.sql.
+ * Roda contra Postgres real com o índice da migration db/migration/V2__ledger_reference_key.sql.
  */
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
@@ -49,7 +49,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
         "spring.jpa.hibernate.ddl-auto=create-drop",
         "spring.jpa.properties.hibernate.hbm2ddl.create_namespaces=true"
 })
-@Sql(scripts = "file:database/migration_db01_ledger_reference_key.sql")
+@Sql(scripts = "classpath:db/migration/V2__ledger_reference_key.sql")
 class LedgerRepositoryAdapterTest {
 
     @Container

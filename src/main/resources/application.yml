@@ -7,6 +7,15 @@ spring:
     url: jdbc:postgresql://${SPRING_DATASOURCE_HOST:localhost}:5432/orionpay_db
     username: ${SPRING_DATASOURCE_USERNAME:orion_admin}
     password: ${SPRING_DATASOURCE_PASSWORD:orion_password}
+  # DB-03: o schema é dono do Flyway (src/main/resources/db/migration). O Hibernate só valida.
+  # Só os schemas deste serviço; o banco é compartilhado (switch, visa_interchange e batch_* são de outros).
+  flyway:
+    enabled: true
+    schemas: core,ops,accounting,audit
+    default-schema: core              # histórico em core.flyway_schema_history
+    create-schemas: true
+    baseline-on-migrate: true         # banco existente sem histórico: marca o V1 como aplicado e roda do V2 em diante
+    baseline-version: 1
   jpa:
     hibernate:
       ddl-auto: validate

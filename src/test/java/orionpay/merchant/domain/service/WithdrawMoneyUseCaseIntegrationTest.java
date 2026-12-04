@@ -58,7 +58,7 @@ import static org.mockito.Mockito.doThrow;
         "spring.jpa.hibernate.ddl-auto=create-drop",
         "spring.jpa.properties.hibernate.hbm2ddl.create_namespaces=true"
 })
-@Sql(scripts = "file:database/migration_db01_ledger_reference_key.sql")
+@Sql(scripts = "classpath:db/migration/V2__ledger_reference_key.sql")
 @Transactional(propagation = Propagation.NOT_SUPPORTED) // o caso de uso controla as próprias transações, como em produção
 class WithdrawMoneyUseCaseIntegrationTest {
 

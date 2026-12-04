@@ -28,7 +28,7 @@ Regras:
 
 ## Consequências
 
-- O payout deixou de pagar parcelas (`payoutOrchestratorJob` e `payoutReprocessingJob` removidos). `ops.payout_instruction` ficou sem uso e foi marcada como legada, sem apagar o histórico (`database/migration_adr0002_payout_instruction_legada.sql`).
+- O payout deixou de pagar parcelas (`payoutOrchestratorJob` e `payoutReprocessingJob` removidos). `ops.payout_instruction` ficou sem uso e foi marcada como legada, sem apagar o histórico (`db/migration/V5__payout_instruction_legada.sql`).
 - A reconciliation deixou de mexer em saques (Zelador removido). Deploy: reconciliation junto ou depois do payout.
 - O merchant-service grava o id fim a fim do PIX em `accounting.payout.external_reference` antes do PIX, e o payout consulta o banco por ele (FIN-09). A consulta continua **simulada** enquanto o PIX for mock; saques anteriores, sem id, ficam esperando com alerta para resolução manual.
 - O FIN-05 fica parcialmente resolvido: o job que finaliza o saque preso existe; falta o retry do cliente receber o mesmo 202.
