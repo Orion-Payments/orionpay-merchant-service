@@ -50,13 +50,13 @@ Regra geral: o `merchantId` vem **sempre do token JWT** (`SecurityContextService
 - **Critérios de aceite:**
   - [x] Teste: `settlementId` de B acessado com o token de A → 404. (`MerchantOwnershipSecurityTest`; filtro no SQL provado em `JpaSettlementEntryRepositoryTest` com Postgres real)
 
-### SEC-05 · Envio de comprovante usa o header `X-Merchant-Id` · P0 · P
+### SEC-05 · Envio de comprovante usa o header `X-Merchant-Id` · P0 · P ✅
 - **Problema:** `TransactionEmailController` confia em um header que o cliente controla.
 - **O que fazer:** remover o header e usar o id do token. Validar o e-mail com `@Email` e `@Valid`. Avaliar rate limit para o endpoint não virar disparador de spam.
 - **Critérios de aceite:**
   - [x] Teste: transação de B com o token de A → 404/403. (o header de B é ignorado; o `GetTransactionDetailUseCase` já filtrava por `findByIdAndMerchantId` → 404)
   - [x] Requisição sem header funciona normalmente. E-mail validado com `@NotBlank` + `@Email`.
-  - [ ] Pendente: rate limit no envio de comprovante (spam).
+  - [x] Rate limit no envio de comprovante: 3 por transação e 10 por lojista, por hora (Redis), com resposta 429; se o Redis estiver fora, o envio passa com alerta (`ReceiptRateLimiter`, `ReceiptRateLimiterTest` com Redis real).
 
 ---
 
