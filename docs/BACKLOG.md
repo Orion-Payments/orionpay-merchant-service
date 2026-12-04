@@ -105,6 +105,12 @@ Regra geral: o `merchantId` vem **sempre do token JWT** (`SecurityContextService
   - [x] Saque grava `external_reference` (id fim a fim do PIX, `PixEndToEndIdGenerator`, ISPB em `orionpay.pix.ispb`) antes do PIX e envia o mesmo id.
   - [x] Payout consulta o banco por esse id (orionpay-merchant-payout #4); saque sem id fica esperando com alerta para resolução manual. A consulta continua simulada enquanto o PIX for mock.
 
+### FIN-10 · Parcela antecipada sem o lote da antecipação · P2 · P
+- **Problema:** o `PrepaymentUseCase` gera um `batchId` por pedido e o cita na descrição dos lançamentos, mas não grava `ops.settlement_entry.prepayment_batch_id`. No teste ponta a ponta de 04/12/2026 a parcela ficou `ANTICIPATED` com o lote vazio.
+- **O que fazer:** gravar o `prepayment_batch_id` na parcela, na mesma transação.
+- **Critérios de aceite:**
+  - [ ] Teste: parcela antecipada tem `prepayment_batch_id` igual ao lote citado no `ledger_entry`.
+
 ### FIN-06 · Idempotência não separa lojistas · P2 · P
 - **Problema:** a chave `idemp:{key}` é global, então lojistas diferentes podem colidir ou ler a resposta um do outro.
 - **O que fazer:** usar o prefixo `idemp:{operacao}:{merchantId}:{key}`.
@@ -242,6 +248,12 @@ Regra geral: o `merchantId` vem **sempre do token JWT** (`SecurityContextService
 - **Critérios de aceite:**
   - [ ] `docs/` contém só documentação atual.
 
+### ARQ-07 · Venda negada registrada no log como erro inesperado · P3 · P
+- **Problema:** desde o FIN-03 a negativa vira `TransactionDeclinedException`, mas o `catch (Exception)` do `AuthorizeTransactionUseCase` a registra como "Erro inesperado ao autorizar transação", com stack trace. Na carga do teste de 04/12/2026, cada uma das 379 negadas gerou um stack trace.
+- **O que fazer:** tratar `TransactionDeclinedException` antes do `catch` genérico, com log em nível INFO/WARN e sem stack trace.
+- **Critérios de aceite:**
+  - [ ] Venda negada gera uma linha de log com o código de resposta, sem stack trace.
+
 ---
 
 ## Épico 7: Banco de dados (avaliação de 2026-12-02)
@@ -288,7 +300,7 @@ Detalhes e evidências de cada item em `docs/AVALIACAO_BANCO_DADOS.md`.
 - **Critérios de aceite:**
   - [ ] Migration aplicada sem violar os dados existentes (NOT NULL, CHECK, unicidade de NSU).
   - [x] NSU gravado é o da adquirente, não o código de resposta: contrato gRPC com `nsu_acquirer`, `nsu_brand` e `authorization_code`; venda aprovada sem NSU ou código de autorização é recusada (`AcquiringSwitchGrpcAdapterTest`, `AuthorizeTransactionUseCaseTest`).
-  - [ ] **Dependência:** o `orionpay-switch-adq` precisa preencher esses campos no `AuthorizeResponse` antes do deploy deste serviço.
+  - [x] **Dependência:** o `orionpay-switch-adq` precisa preencher esses campos no `AuthorizeResponse` antes do deploy deste serviço. Atendida (ver o critério seguinte).
   - [x] O `orionpay-switch-adq` devolve NSU (STAN), RRN e código de autorização (PR #1 do switch); o simulador `gateway-visa` devolve DE 37/38 nas aprovações (PR #1 do simulador). Validado no teste ponta a ponta de 2026-12-03.
   - [ ] Preencher `core.transaction.terminal_id` (FK) com o terminal validado; hoje só o serial é gravado.
   - [ ] Unicidade de NSU: definir o escopo. Hoje o switch usa o STAN (campo 11, 6 dígitos, reinicia) como NSU da adquirente; o campo 38 que ele grava como "NSU da bandeira" é, no ISO 8583, o código de autorização.
@@ -296,6 +308,12 @@ Detalhes e evidências de cada item em `docs/AVALIACAO_BANCO_DADOS.md`.
 ### DB-05a · Consultas que leem `core.transaction` sem filtrar status · P2 · P
 - **Problema:** desde o FIN-03 as vendas negadas ficam gravadas. `JpaTransactionRepository.getSummaryByPeriod` soma `amount` de todas as transações (inclusive `DECLINED`) e junta a agenda por status antigos (`PENDING`, `SETTLED`); hoje não tem chamador. `JpaDailySummaryRepository.rebuildSummary` também lê `core.transaction` e ficou sem endpoint.
 - **O que fazer:** filtrar `status = 'APPROVED'` (e os status atuais da agenda: `SCHEDULED`, `PAID`, `ANTICIPATED`) ou remover as consultas sem uso.
+
+### DB-05b · Transação do merchant sem vínculo com a do switch · P2 · P
+- **Problema:** o switch gera um id próprio e o devolve em `AuthorizeResponse.transaction_id`, mas o merchant-service não guarda esse id (`core.transaction.external_reference` fica vazio). Hoje a única ligação entre as duas tabelas é NSU + terminal + horário (o dashboard faz assim). Visto no teste ponta a ponta de 04/12/2026.
+- **O que fazer:** gravar o `transaction_id` do switch em `core.transaction.external_reference` (aprovadas e negadas).
+- **Critérios de aceite:**
+  - [ ] Teste: depois de autorizar, `external_reference` = `transaction_id` devolvido pelo switch.
 
 ### DB-06 · Arredondamento de parcelas · P1 · P
 - **O que fazer:** alocar o resto dos centavos numa parcela; soma das parcelas == valor da venda.
