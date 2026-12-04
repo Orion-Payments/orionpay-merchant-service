@@ -9,10 +9,16 @@ import orionpay.merchant.infrastructure.adapters.output.persistence.entity.Ledge
 import orionpay.merchant.infrastructure.adapters.output.persistence.projection.LedgerBalanceProjection;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 
 @Repository
+/**
+ * FIN-11: "disponível" compara available_at com :now, o horário da APLICAÇÃO (o mesmo relógio que grava
+ * available_at), e não com NOW()/CURRENT_TIMESTAMP do banco. Com o relógio do banco atrasado em relação ao da
+ * aplicação, um crédito "disponível agora" ficava invisível no saldo até os relógios se cruzarem.
+ */
 public interface JpaLedgerEntryRepository extends JpaRepository<LedgerEntryEntity, UUID> {
 
     @Query("SELECT e FROM LedgerEntryEntity e WHERE e.ledgerAccount.id = :accountId ORDER BY e.createdAt DESC")
@@ -28,15 +34,15 @@ public interface JpaLedgerEntryRepository extends JpaRepository<LedgerEntryEntit
     @Query("""
        SELECT COALESCE(SUM(
            CASE
-               WHEN e.type IN ('CREDIT', 'PREPAYMENT_CREDIT', 'WITHDRAWAL_REVERSAL', 'REFUND_REVERSAL') AND e.availableAt <= CURRENT_TIMESTAMP THEN e.amount
-               WHEN e.type IN ('DEBIT', 'WITHDRAWAL_COMPLETED', 'REFUND_DEBIT') AND e.availableAt <= CURRENT_TIMESTAMP THEN -e.amount
+               WHEN e.type IN ('CREDIT', 'PREPAYMENT_CREDIT', 'WITHDRAWAL_REVERSAL', 'REFUND_REVERSAL') AND e.availableAt <= :now THEN e.amount
+               WHEN e.type IN ('DEBIT', 'WITHDRAWAL_COMPLETED', 'REFUND_DEBIT') AND e.availableAt <= :now THEN -e.amount
                ELSE 0 
            END
        ), 0)
        FROM LedgerEntryEntity e
        WHERE e.ledgerAccount.merchantId = :merchantId
        """)
-    BigDecimal calculateRealAvailableBalance(@Param("merchantId") UUID merchantId);
+    BigDecimal calculateRealAvailableBalance(@Param("merchantId") UUID merchantId, @Param("now") LocalDateTime now);
 
     /**
      * QUERY HÍBRIDA DASHBOARD (Fonte de Verdade):
@@ -49,9 +55,9 @@ public interface JpaLedgerEntryRepository extends JpaRepository<LedgerEntryEntit
             -- SALDO DISPONÍVEL (LEDGER)
             (SELECT COALESCE(SUM(
                 CASE 
-                    WHEN le.type IN ('CREDIT', 'PREPAYMENT_CREDIT', 'WITHDRAWAL_REVERSAL', 'REFUND_REVERSAL') AND le.available_at <= NOW() THEN le.amount
+                    WHEN le.type IN ('CREDIT', 'PREPAYMENT_CREDIT', 'WITHDRAWAL_REVERSAL', 'REFUND_REVERSAL') AND le.available_at <= :now THEN le.amount
                     -- FIN-08: PREPAYMENT_FEE fica de fora (o PREPAYMENT_CREDIT já é líquido da taxa)
-                    WHEN le.type IN ('DEBIT', 'WITHDRAWAL_COMPLETED', 'REFUND_DEBIT') AND le.available_at <= NOW() THEN -le.amount
+                    WHEN le.type IN ('DEBIT', 'WITHDRAWAL_COMPLETED', 'REFUND_DEBIT') AND le.available_at <= :now THEN -le.amount
                     ELSE 0 
                 END
             ), 0) FROM accounting.ledger_entry le JOIN accounting.ledger_account la ON le.account_id = la.id WHERE la.merchant_id = :merchantId) as availableBalance,
@@ -68,16 +74,16 @@ public interface JpaLedgerEntryRepository extends JpaRepository<LedgerEntryEntit
              WHERE se.merchant_id = :merchantId 
              AND se.is_blocked = true) as blockedAmount
     """, nativeQuery = true)
-    LedgerBalanceProjection getBalances(@Param("merchantId") UUID merchantId);
+    LedgerBalanceProjection getBalances(@Param("merchantId") UUID merchantId, @Param("now") LocalDateTime now);
 
     @Query("""
        SELECT COALESCE(SUM(e.amount), 0)
        FROM LedgerEntryEntity e
        WHERE e.ledgerAccount.merchantId = :merchantId
          AND e.type = 'CREDIT'
-         AND e.availableAt <= CURRENT_TIMESTAMP
+         AND e.availableAt <= :now
        """)
-    BigDecimal sumAvailableCredits(@Param("merchantId") UUID merchantId);
+    BigDecimal sumAvailableCredits(@Param("merchantId") UUID merchantId, @Param("now") LocalDateTime now);
 
     @Query("""
        SELECT COALESCE(SUM(e.amount), 0)
@@ -92,7 +98,7 @@ public interface JpaLedgerEntryRepository extends JpaRepository<LedgerEntryEntit
        FROM LedgerEntryEntity e
        WHERE e.ledgerAccount.merchantId = :merchantId
          AND e.type = 'CREDIT'
-         AND e.availableAt > CURRENT_TIMESTAMP
+         AND e.availableAt > :now
        """)
-    BigDecimal sumFutureReceivables(@Param("merchantId") UUID merchantId);
+    BigDecimal sumFutureReceivables(@Param("merchantId") UUID merchantId, @Param("now") LocalDateTime now);
 }

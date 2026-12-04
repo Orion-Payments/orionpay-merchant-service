@@ -102,24 +102,24 @@ public class LedgerRepositoryAdapter implements LedgerRepository {
 
     @Override
     public BigDecimal findAvailableBalance(UUID merchantId) {
-        BigDecimal credits = jpaLedgerEntryRepository.sumAvailableCredits(merchantId);
+        BigDecimal credits = jpaLedgerEntryRepository.sumAvailableCredits(merchantId, LocalDateTime.now()); // FIN-11: relógio da aplicação
         BigDecimal debits = jpaLedgerEntryRepository.sumDebits(merchantId);
         return credits != null ? credits.subtract(debits != null ? debits : BigDecimal.ZERO) : BigDecimal.ZERO;
     }
 
     @Override
     public BigDecimal findFutureReceivables(UUID merchantId) {
-        return jpaLedgerEntryRepository.sumFutureReceivables(merchantId);
+        return jpaLedgerEntryRepository.sumFutureReceivables(merchantId, LocalDateTime.now()); // FIN-11
     }
 
     @Override
     public BigDecimal findRealAvailableBalance(UUID merchantId) {
-        return jpaLedgerEntryRepository.calculateRealAvailableBalance(merchantId);
+        return jpaLedgerEntryRepository.calculateRealAvailableBalance(merchantId, LocalDateTime.now()); // FIN-11
     }
 
     @Override
     public LedgerBalanceProjection getLedgerBalances(UUID merchantId) {
-        return jpaLedgerEntryRepository.getBalances(merchantId);
+        return jpaLedgerEntryRepository.getBalances(merchantId, LocalDateTime.now()); // FIN-11
     }
 
     /**
