@@ -57,7 +57,9 @@ Refatoração do tratamento de erros para facilitar a operação e o suporte (SR
 ## 🚀 Como Rodar
 
 ### Pré-requisitos
-*   Java 21 JDK, Maven e Docker.
+*   Java 21 JDK (com JDK mais novo a compilação quebra), Maven e Docker.
+
+Build, testes, fluxo de entrega e regras do projeto (para pessoas e agentes de IA): [`AGENTS.md`](AGENTS.md).
 
 ### Executando a Aplicação
 ```bash

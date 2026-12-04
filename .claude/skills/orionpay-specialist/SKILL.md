@@ -37,7 +37,8 @@ Padrões de código: `org.springframework.transaction.annotation.Transactional` 
 O `merchantId` de qualquer operação vem **do token**: `SecurityContextService.getCurrentMerchantId()`.
 
 - DTOs de entrada não têm campo `merchantId`. Headers como `X-Merchant-Id` não servem como identidade.
-- Endpoint com `{id}` de lojista na URL valida URL == token antes de chamar o caso de uso (SEC-03).
+- Endpoint com `{id}` de lojista na URL chama `SecurityContextService.assertCanAccessMerchant(id)` antes do caso de uso (SEC-03).
+- Só `ROLE_MERCHANT` usa este serviço: o `SecurityConfig` exige o papel em toda rota autenticada e o login recusa admin. O admin opera pelo app de backoffice.
 - Recurso buscado por id próprio (transação, liquidação, payout) é filtrado também pelo `merchantId` do token. Se pertencer a outro lojista, responda **404**.
 - Todo endpoint novo nasce com um teste de acesso entre lojistas (token de A, recurso de B → 403/404).
 
@@ -45,6 +46,8 @@ O `merchantId` de qualquer operação vem **do token**: `SecurityContextService.
 
 - **Proxy do Spring:** `@Transactional` só vale em chamadas que passam pelo proxy. Um método anotado chamado via `this.` roda sem transação (FIN-01). Para separar fases (reserva → chamada externa → confirmação), coloque cada fase transacional em **outro bean**.
 - **Chamada externa** (PIX, switch gRPC) fica **fora** da transação do banco. Antes dela, deixe o estado persistido como `PENDING`.
+- **Saldo é só dinheiro liberado** (ADR 0001): venda autorizada vira agenda (`settlement_entry` `SCHEDULED`) sem tocar o saldo; o crédito vem da liquidação da parcela (settlement-service) ou da antecipação (`PrepaymentUseCase`, único fluxo).
+- **Todo lançamento tem `reference_key = '<TIPO>:<correlation_id>'`** com índice único: o `correlation_id` é o fato (a parcela, o payout), nunca um UUID aleatório. Assim o mesmo fato não entra duas vezes.
 - **Saldo** só muda com `UPDATE` atômico condicional (`balance = balance ± :amount WHERE ...`), conferindo as linhas afetadas. Crédito e débito seguem a mesma regra (FIN-02).
 - **Gravar e depois lançar exceção** na mesma transação desfaz a gravação. Para registrar uma recusa/falha e ainda assim devolver erro, use `noRollbackFor` ou `REQUIRES_NEW` (FIN-03).
 - **Unicidade de negócio** ("um saque ativo por lojista", "um estorno por payout") fica garantida no banco, com índice único parcial ou `SELECT ... FOR UPDATE`. Uma checagem prévia na aplicação não protege contra concorrência (FIN-04).

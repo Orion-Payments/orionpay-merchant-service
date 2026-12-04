@@ -1,0 +1,47 @@
+# AGENTS.md: OrionPay Merchant Service
+
+Instruções para qualquer agente de IA (Claude, GPT/Codex, Gemini e outros) e para pessoas novas no projeto. É a fonte única: `CLAUDE.md` e `GEMINI.md` só apontam para cá.
+
+Sistema financeiro de adquirência (portal do lojista): autorização, agenda de recebíveis, antecipação, saque. Java 21, Spring Boot 3.5, PostgreSQL, Redis, RabbitMQ, gRPC.
+
+## Antes de mexer no código
+
+Leia a regra que cobre a sua tarefa:
+
+- **Endpoint, caso de uso ou fluxo que move dinheiro** (autorização, saque, antecipação, liquidação, estorno, saldo, razão): [`.claude/skills/orionpay-specialist/SKILL.md`](.claude/skills/orionpay-specialist/SKILL.md).
+- **Qualquer teste** (criar, corrigir, provar um bug): [`.claude/skills/orionpay-tester/SKILL.md`](.claude/skills/orionpay-tester/SKILL.md).
+- **Decisão de modelo já tomada:** [`docs/adr/`](docs/adr/). A 0001 define que o saldo do lojista é só dinheiro liberado.
+- **O que falta fazer e o que já foi feito** (IDs `SEC-*`, `FIN-*`, `DB-*`, `ARQ-*`, `BLD-*`): [`docs/BACKLOG.md`](docs/BACKLOG.md). Cite o ID em commits e PRs.
+- **Banco de dados** (schema, consistência, riscos para produção): [`docs/AVALIACAO_BANCO_DADOS.md`](docs/AVALIACAO_BANCO_DADOS.md).
+- **API:** [`docs/ENDPOINTS.md`](docs/ENDPOINTS.md) e `docs/OrionPay_Postman_Collection.json`.
+
+## Build e testes
+
+- **JDK 21 obrigatório.** Com JDK mais novo no PATH (ex.: 27) a compilação quebra no Lombok com `EndPosTable` (BLD-01). Defina `JAVA_HOME` para um JDK 21 antes do Maven.
+- Testes: `./mvnw test -Djacoco.skip=true`. O `jacoco-check` exige 90% e quebra o `verify` (BLD-03).
+- **Docker ativo**: os testes de repositório e de integração sobem Postgres/Redis/RabbitMQ via Testcontainers. Nunca H2 (queries nativas de Postgres).
+- `*IT.java` não roda no `./mvnw test` (BLD-02). Rode explicitamente: `./mvnw test -Dtest=SettlementResilienceIT -Dsurefire.failIfNoSpecifiedTests=false`.
+- O aviso "Surefire is going to kill self fork JVM" é conhecido (BLD-04) e não indica falha.
+
+## Como entregar uma mudança
+
+1. **Teste vermelho primeiro**: escreva o teste que reproduz o problema e confirme que falha antes de corrigir. Fluxo que move dinheiro ou isola lojista pede teste com Postgres real (Testcontainers), não só mock.
+2. Uma **branch por correção**, a partir de `develop` (`fix/<id>-<assunto>`, `docs/<assunto>`).
+3. Commits em português, no formato `tipo(escopo): descrição (IDs)`, com o porquê no corpo.
+4. **PR para `develop`** com Summary, Evidence (antes/depois) e Merge Danger (one-way/two-way, blast radius), mais um comentário com os pontos para revisão e o que ficou fora.
+5. **Merge commit** (`gh pr merge --merge`) e **a branch fica**: o histórico de branches é mantido de propósito.
+6. Marque os critérios atendidos no `docs/BACKLOG.md`; registre decisão de modelo como novo ADR em `docs/adr/`.
+
+## Banco de dados
+
+- Não há Flyway (DB-03). Mudanças de schema são scripts em `database/`, aplicados manualmente **antes** do deploy (produção usa `ddl-auto: validate`).
+- Ordem já pendente de deploy: `database/migration_db01_ledger_reference_key.sql`, depois `database/fix_db01_estorno_credito_autorizacao.sql`, depois este serviço **junto** com o `orionpay.merchant.settlement`.
+- O banco `orion_payments` é compartilhado: os schemas `switch`, `visa_interchange` e as tabelas `batch_*` são de outros serviços. Este serviço usa `core`, `ops`, `accounting`, `audit`.
+- Dados locais são de teste (CNPJs inválidos, transações geradas por `database/insert_test_data.sql`). Correção de saldo é sempre por **lançamento de estorno**, nunca `UPDATE` direto no histórico.
+
+## Ambiente local
+
+- Profile `local` (`application-local.yml`): Postgres `localhost:5432/orion_payments`, usuário `postgres`. Serviço na porta **8085**.
+- Usuário de teste do portal: `contato@orionpay.com.br` (`ROLE_MERCHANT`). Admin não loga neste serviço (usa o backoffice).
+- Serviços irmãos ficam na pasta pai: `orionpay.merchant.settlement` (liquidação; único que credita parcela paga no saldo), `orionpay-merchant-manager` (frontend Next.js, proxy em `src/app/api`).
+- A porta 8080 local é do **kafka-ui**: frontend sem `NEXT_PUBLIC_API_URL` cai nela e recebe `404 NOT_FOUND`. Cookies de `localhost` são compartilhados entre portas e podem estourar o limite de headers (Next: 431, Tomcat: 400).
