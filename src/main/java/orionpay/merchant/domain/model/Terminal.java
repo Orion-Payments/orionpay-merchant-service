@@ -26,6 +26,16 @@ public class Terminal {
         this.status = TerminalStatus.INACTIVE; // Todo terminal nasce inativo
     }
 
+    /**
+     * Reconstrói um terminal já persistido, com o dono e o status gravados.
+     * O construtor representa um terminal novo (que sempre nasce INACTIVE).
+     */
+    public static Terminal restore(UUID id, String serialNumber, String model, UUID merchantId, TerminalStatus status) {
+        Terminal terminal = new Terminal(id, serialNumber, model, merchantId);
+        terminal.status = status;
+        return terminal;
+    }
+
     public void activate() {
         this.status = TerminalStatus.ACTIVE;
     }

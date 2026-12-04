@@ -9,7 +9,21 @@ import orionpay.merchant.infrastructure.adapters.output.persistence.entity.Trans
 
 @Mapper(componentModel = "spring")
 public interface TerminalMapper {
-    Terminal toDomain(TerminalEntity entity);
+    /**
+     * Mapeamento manual: o MapStruct não preenchia o dono (merchant.id) nem o status
+     * (o construtor do domínio força INACTIVE), e a autorização decide por esses dois (SEC-02).
+     */
+    default Terminal toDomain(TerminalEntity entity) {
+        if (entity == null) {
+            return null;
+        }
+        return Terminal.restore(
+                entity.getId(),
+                entity.getSerialNumber(),
+                entity.getModel(),
+                entity.getMerchant() != null ? entity.getMerchant().getId() : null,
+                entity.getStatus());
+    }
 
     @Mapping(target = "merchant", ignore = true)
     TerminalEntity toEntity(Terminal domain);
