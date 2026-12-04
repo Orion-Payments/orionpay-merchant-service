@@ -10,6 +10,8 @@ public enum EntryType {
     WITHDRAWAL_COMPLETED("Saque Concluído", -1),
     WITHDRAWAL_REVERSAL("Estorno de Saque", 1),
     PREPAYMENT_CREDIT("Crédito de Antecipação", 1),
+    // FIN-08: registro da taxa retida, NÃO movimenta o saldo. O PREPAYMENT_CREDIT já é lançado líquido da taxa;
+    // nunca chame applyEntry nem some este tipo no saldo (descontaria a taxa duas vezes).
     PREPAYMENT_FEE("Taxa de Antecipação", -1),
     REFUND_HOLD("Reserva de Estorno", -1),      // Bloqueia o saldo para o estorno
     REFUND_DEBIT("Estorno Concluído", -1),      // Baixa definitiva do saldo
