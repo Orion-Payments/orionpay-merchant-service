@@ -23,9 +23,15 @@ message AuthorizeRequest {
   string pan = 8;
 }
 
-// Uma mensagem de resposta simples
+// Resposta da autorização.
+// DB-05: o switch já gera o NSU (switch.transactions.nsu_adquirer / nsu_bandeira) e precisa devolvê-lo
+// aqui, junto com o código de autorização. Venda aprovada ("00") sem nsu_acquirer ou authorization_code
+// é RECUSADA pelo merchant-service. O switch precisa enviar esses campos ANTES do deploy deste serviço.
 message AuthorizeResponse {
   string transaction_id = 1;
   string status_code = 2; // Ex: "00" para Aprovado, "51" para Saldo Insuficiente
   string description = 3;
+  string nsu_acquirer = 4; // NSU da adquirente (até 12 caracteres)
+  string nsu_brand = 5;    // NSU da bandeira (até 12 caracteres)
+  string authorization_code = 6; // Código de autorização do emissor
 }

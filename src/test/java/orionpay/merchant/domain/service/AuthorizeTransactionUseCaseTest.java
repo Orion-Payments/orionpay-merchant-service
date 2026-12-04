@@ -9,6 +9,9 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import orionpay.merchant.application.ports.output.AcquiringSwitchPort;
 import orionpay.merchant.application.ports.output.EventPublisherPort;
 import orionpay.merchant.domain.excepion.DomainException;
+import orionpay.merchant.infrastructure.adapters.output.persistence.reposittory.TerminalRepository;
+import orionpay.merchant.domain.model.Terminal;
+import orionpay.merchant.domain.excepion.ForbiddenException;
 import orionpay.merchant.domain.model.*;
 import orionpay.merchant.domain.model.enums.ProductType;
 import orionpay.merchant.infrastructure.adapters.input.rest.dto.TransactionRequest;
@@ -25,6 +28,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
@@ -43,6 +47,8 @@ class AuthorizeTransactionUseCaseTest {
     private IdempotencyService idempotencyService;
     @Mock
     private EventPublisherPort eventPublisher;
+    @Mock
+    private TerminalRepository terminalRepository;
 
     @InjectMocks
     private AuthorizeTransactionUseCase useCase;
@@ -60,7 +66,6 @@ class AuthorizeTransactionUseCaseTest {
     void shouldAuthorizeTransaction_WhenAllValidationsPass() {
         // Arrange
         TransactionRequest request = new TransactionRequest(
-                merchantId, 
                 BigDecimal.valueOf(100.00), 
                 ProductType.CREDIT_A_VISTA, 
                 1, 
@@ -86,15 +91,17 @@ class AuthorizeTransactionUseCaseTest {
                 .responseCode("00")
                 .nsuAcquirer("123")
                 .nsuBrand("456")
+                .authorizationCode("A1B2C3")
                 .build();
 
+        when(terminalRepository.findBySerialNumber("TERM1")).thenReturn(Optional.of(activeTerminal("TERM1")));
         when(idempotencyService.checkAndLock(idempotencyKey)).thenReturn(null);
         when(merchantRepository.findById(merchantId)).thenReturn(Optional.of(merchant));
         when(pricingRepository.findCurrentPricing(merchantId, ProductType.CREDIT_A_VISTA)).thenReturn(Optional.of(pricing));
         when(acquiringSwitch.authorizeTransaction(any(Authorization.Request.class))).thenReturn(Optional.of(authResult));
 
         // Act
-        TransactionResponse response = useCase.execute(request, idempotencyKey);
+        TransactionResponse response = useCase.execute(merchantId, request, idempotencyKey);
 
         // Assert
         assertThat(response).isNotNull();
@@ -109,7 +116,6 @@ class AuthorizeTransactionUseCaseTest {
     void shouldThrowDomainException_WhenMerchantNotFound() {
         // Arrange
         TransactionRequest request = new TransactionRequest(
-                merchantId, 
                 BigDecimal.valueOf(100.00), 
                 ProductType.CREDIT_A_VISTA, 
                 1, 
@@ -126,13 +132,100 @@ class AuthorizeTransactionUseCaseTest {
                 "0123456789ABCDEF"
         );
 
+        when(terminalRepository.findBySerialNumber("TERM1")).thenReturn(Optional.of(activeTerminal("TERM1")));
         when(idempotencyService.checkAndLock(idempotencyKey)).thenReturn(null);
         when(merchantRepository.findById(merchantId)).thenReturn(Optional.empty());
 
         // Act & Assert
-        DomainException exception = assertThrows(DomainException.class, () -> useCase.execute(request, idempotencyKey));
+        DomainException exception = assertThrows(DomainException.class, () -> useCase.execute(merchantId, request, idempotencyKey));
         assertThat(exception.getMessage()).isEqualTo("Lojista não encontrado.");
 
         verify(acquiringSwitch, never()).authorizeTransaction(any());
+    }
+
+    // ---------------------------------------------------------------- SEC-02: terminal precisa ser do lojista do token
+
+    @Test
+    void shouldRejectAuthorization_WhenTerminalBelongsToAnotherMerchant() {
+        // Given: o terminal informado é de outro lojista
+        TransactionRequest request = requestWithTerminal("SN-DE-B");
+        Terminal terminalOfB = new Terminal(UUID.randomUUID(), "SN-DE-B", "POS", UUID.randomUUID());
+        terminalOfB.activate();
+        lenient().when(idempotencyService.checkAndLock(idempotencyKey)).thenReturn(null);
+        lenient().when(merchantRepository.findById(merchantId)).thenReturn(Optional.of(
+                Merchant.create(merchantId, "Empresa Teste", "12345678000199", "teste@empresa.com")));
+        lenient().when(terminalRepository.findBySerialNumber("SN-DE-B")).thenReturn(Optional.of(terminalOfB));
+
+        // When / Then: recusado antes de falar com o switch
+        assertThrows(ForbiddenException.class, () -> useCase.execute(merchantId, request, idempotencyKey));
+        verify(acquiringSwitch, never()).authorizeTransaction(any());
+        verify(transactionRepository, never()).save(any());
+    }
+
+    @Test
+    void shouldRejectAuthorization_WhenTerminalIsNotRegistered() {
+        // Given
+        TransactionRequest request = requestWithTerminal("SN-INEXISTENTE");
+        lenient().when(idempotencyService.checkAndLock(idempotencyKey)).thenReturn(null);
+        lenient().when(merchantRepository.findById(merchantId)).thenReturn(Optional.of(
+                Merchant.create(merchantId, "Empresa Teste", "12345678000199", "teste@empresa.com")));
+        lenient().when(terminalRepository.findBySerialNumber("SN-INEXISTENTE")).thenReturn(Optional.empty());
+
+        // When / Then
+        assertThrows(ForbiddenException.class, () -> useCase.execute(merchantId, request, idempotencyKey));
+        verify(acquiringSwitch, never()).authorizeTransaction(any());
+    }
+
+    @Test
+    void shouldRejectAuthorization_WhenTerminalIsNotActive() {
+        // Given: terminal do próprio lojista, mas inativo
+        TransactionRequest request = requestWithTerminal("SN-A");
+        Terminal inactive = new Terminal(UUID.randomUUID(), "SN-A", "POS", merchantId); // nasce INACTIVE
+        lenient().when(idempotencyService.checkAndLock(idempotencyKey)).thenReturn(null);
+        lenient().when(merchantRepository.findById(merchantId)).thenReturn(Optional.of(
+                Merchant.create(merchantId, "Empresa Teste", "12345678000199", "teste@empresa.com")));
+        lenient().when(terminalRepository.findBySerialNumber("SN-A")).thenReturn(Optional.of(inactive));
+
+        // When / Then
+        DomainException ex = assertThrows(DomainException.class, () -> useCase.execute(merchantId, request, idempotencyKey));
+        assertThat(ex.getMessage()).contains("inativo");
+        verify(acquiringSwitch, never()).authorizeTransaction(any());
+    }
+
+    // ---------------------------------------------------------------- DB-05: NSU real obrigatório
+
+    @Test
+    void shouldDeclineSale_WhenSwitchApprovesWithoutNsu() {
+        // Given: o switch aprova ("00") mas não devolve NSU nem código de autorização
+        TransactionRequest request = requestWithTerminal("TERM1");
+        MerchantPricing pricing = new MerchantPricing();
+        pricing.setMdrPercentage(BigDecimal.valueOf(2.5));
+        when(terminalRepository.findBySerialNumber("TERM1")).thenReturn(Optional.of(activeTerminal("TERM1")));
+        when(idempotencyService.checkAndLock(idempotencyKey)).thenReturn(null);
+        when(merchantRepository.findById(merchantId)).thenReturn(Optional.of(
+                Merchant.create(merchantId, "Empresa Teste", "12345678000199", "teste@empresa.com")));
+        when(pricingRepository.findCurrentPricing(merchantId, ProductType.CREDIT_A_VISTA)).thenReturn(Optional.of(pricing));
+        when(acquiringSwitch.authorizeTransaction(any(Authorization.Request.class))).thenReturn(Optional.of(
+                Authorization.Result.builder().id(UUID.randomUUID()).responseCode("00").build()));
+
+        // When
+        DomainException ex = assertThrows(DomainException.class, () -> useCase.execute(merchantId, request, idempotencyKey));
+
+        // Then: recusada; nada de evento de venda aprovada; NSU nunca é o código de resposta
+        assertThat(ex.getMessage()).contains("NSU");
+        verify(eventPublisher, never()).publish(any());
+        verify(idempotencyService).saveError(eq(idempotencyKey), anyString());
+    }
+
+    private Terminal activeTerminal(String serial) {
+        Terminal terminal = new Terminal(UUID.randomUUID(), serial, "POS", merchantId);
+        terminal.activate();
+        return terminal;
+    }
+
+    private TransactionRequest requestWithTerminal(String terminalSn) {
+        return new TransactionRequest(
+                BigDecimal.valueOf(100.00), ProductType.CREDIT_A_VISTA, 1, terminalSn,
+                "REF123", "EMV", "VISA", "JOHN DOE", "1234567812345678", "12/29", "123", "123456", "1234", "0123456789ABCDEF");
     }
 }

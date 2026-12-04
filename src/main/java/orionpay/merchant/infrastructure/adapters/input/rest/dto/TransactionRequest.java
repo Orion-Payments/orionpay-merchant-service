@@ -6,13 +6,13 @@ import orionpay.merchant.domain.model.enums.ProductType;
 import orionpay.merchant.infrastructure.adapters.input.rest.validation.ValidTransactionRequest;
 
 import java.math.BigDecimal;
-import java.util.UUID;
 
+/**
+ * Pedido de autorização. Não tem {@code merchantId}: o lojista vem sempre do token (SEC-02).
+ * Um {@code merchantId} enviado no JSON é ignorado.
+ */
 @ValidTransactionRequest
 public record TransactionRequest(
-        @NotNull(message = "ID do lojista é obrigatório")
-        UUID merchantId,
-
         @NotNull(message = "Valor da transação é obrigatório")
         @DecimalMin(value = "0.01", message = "O valor mínimo da transação é 0.01")
         @Digits(integer = 12, fraction = 2, message = "Formato de valor inválido")
