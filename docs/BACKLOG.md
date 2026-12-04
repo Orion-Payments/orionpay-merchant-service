@@ -96,7 +96,14 @@ Regra geral: o `merchantId` vem **sempre do token JWT** (`SecurityContextService
 - **O que fazer:** gravar um status `PENDING_CONFIRMATION` no Redis com a resposta 202, para que o retry receba o mesmo 202. Criar um job de reconciliação que consulta o banco/PSP e finaliza o payout com crédito ou confirmação.
 - **Critérios de aceite:**
   - [ ] Retry com a mesma chave após timeout → 202 com o mesmo corpo.
-  - [ ] O job de reconciliação tem teste.
+  - [x] O job de reconciliação tem teste: `stuckWithdrawalJob` no orionpay-merchant-payout (`ResolveStuckWithdrawalsIT`), dono único dos saques presos (ADR 0002).
+
+### FIN-09 · Saque não grava o id do PIX no banco · P1 · P
+- **Problema:** `accounting.payout.external_reference` fica vazio, então o payout não tem como consultar o banco sobre um saque preso; a consulta hoje é simulada (ADR 0002).
+- **O que fazer:** gravar o end-to-end id / txid devolvido (ou gerado para) o PIX em `external_reference` antes de chamar o banco, e usar esse id na consulta do payout.
+- **Critérios de aceite:**
+  - [ ] Saque grava `external_reference` antes do PIX.
+  - [ ] Payout consulta o banco por esse id.
 
 ### FIN-06 · Idempotência não separa lojistas · P2 · P
 - **Problema:** a chave `idemp:{key}` é global, então lojistas diferentes podem colidir ou ler a resposta um do outro.
