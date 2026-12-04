@@ -62,19 +62,19 @@ Regra geral: o `merchantId` vem **sempre do token JWT** (`SecurityContextService
 
 ## Épico 2: Consistência financeira
 
-### FIN-01 · Os `@Transactional` do saque não têm efeito (chamada interna) · P0 · M
+### FIN-01 · Os `@Transactional` do saque não têm efeito (chamada interna) · P0 · M ✅
 - **Problema:** `reserveFunds`, `confirmPayout` e `failPayout` são chamados via `this.`, então o proxy do Spring é ignorado e cada repositório faz commit sozinho. Se o débito passar e o `save` do payout falhar, o saldo é perdido.
 - **O que fazer:** extrair esses métodos para um bean separado (ex.: `PayoutLedgerService`), mantendo a chamada externa ao PIX **fora** da transação. Remover o `@Transactional` do `LedgerRepositoryAdapter.deductBalanceAtomic`/`saveEntry` para que eles participem da transação de quem chama (usar `Propagation.MANDATORY` onde fizer sentido).
 - **Critérios de aceite:**
-  - [ ] Teste de integração (Testcontainers): forçar falha no `payoutRepository.save` → o saldo **não** muda e não sobra `ledger_entry` órfã.
-  - [ ] O comentário "Rollback automático" passa a ser verdadeiro.
+  - [x] Teste de integração (Testcontainers): forçar falha no `payoutRepository.save` → o saldo **não** muda e não sobra `ledger_entry` órfã (`WithdrawMoneyUseCaseIntegrationTest`; antes: saldo 1000 → 700 sem saque).
+  - [x] O comentário "Rollback automático" passa a ser verdadeiro: operações de saldo no `WithdrawalLedgerService` (bean separado, transação real); `deductBalanceAtomic` com `Propagation.MANDATORY`; PIX fora da transação.
 
-### FIN-02 · O estorno de saque com falha não é atômico · P0 · P
+### FIN-02 · O estorno de saque com falha não é atômico · P0 · P ✅
 - **Problema:** `failPayout` faz `account.credit()` + `saveAccount()` (ler-alterar-gravar), o que gera race condition.
 - **O que fazer:** criar `creditBalanceAtomic(merchantId, amount)` (um `UPDATE … SET balance = balance + :amount`), simétrico ao débito. Garantir que um mesmo payout não seja estornado duas vezes, seja por constraint ou pela checagem de status dentro da mesma transação.
 - **Critérios de aceite:**
-  - [ ] Teste concorrente: N estornos em paralelo para payouts diferentes → saldo final correto.
-  - [ ] Chamar `failPayout` duas vezes no mesmo payout → crédito aplicado uma única vez.
+  - [x] Teste concorrente: N estornos em paralelo para payouts diferentes → saldo final correto (antes: 5 estornos de R$ 100, só 1 entrava; agora `creditBalanceAtomic`).
+  - [x] Chamar `failPayout` duas vezes no mesmo payout → crédito aplicado uma única vez (linha do saque travada com `FOR UPDATE` + checagem de status; chave `CREDIT:<id>`).
 
 ### FIN-03 · Transações negadas não são gravadas · P1 · P
 - **Problema:** em `AuthorizeTransactionUseCase`, o `save()` da transação negada sofre rollback porque logo depois uma `DomainException` é lançada dentro do `@Transactional`.

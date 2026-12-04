@@ -25,4 +25,7 @@ public interface LedgerRepository {
 
     // Novo método para dedução atômica
     int deductBalanceAtomic(UUID merchantId, BigDecimal amount);
+
+    /** FIN-02: UPDATE balance = balance + valor. Exige transação de quem chama. */
+    int creditBalanceAtomic(UUID merchantId, BigDecimal amount);
 }
