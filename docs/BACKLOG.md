@@ -80,8 +80,9 @@ Regra geral: o `merchantId` vem **sempre do token JWT** (`SecurityContextService
 - **Problema:** em `AuthorizeTransactionUseCase`, o `save()` da transação negada sofre rollback porque logo depois uma `DomainException` é lançada dentro do `@Transactional`.
 - **O que fazer:** usar `@Transactional(dontRollbackOn = DomainException.class)` ou gravar a negada em `REQUIRES_NEW`. Trocar para `org.springframework.transaction.annotation.Transactional` (ver ARQ-03).
 - **Critérios de aceite:**
-  - [ ] Teste de integração: switch devolve código ≠ "00" → a transação existe no banco com status DECLINED e o motivo.
-  - [ ] Falha de comunicação com o switch → também fica gravada.
+  - [x] Teste de integração: switch devolve código ≠ "00" → a transação existe no banco com status DECLINED e o motivo (`refusal_reason`, `AuthorizeTransactionUseCaseIntegrationTest`). Confirmado também no teste ponta a ponta de 2026-12-03.
+  - [x] Falha de comunicação com o switch → também fica gravada.
+  - Implementação: `TransactionDeclinedException` (não desfaz a transação; as demais `DomainException` desfazem) e Spring `@Transactional`. Migração: `database/migration_fin03_refusal_reason.sql`.
 
 ### FIN-04 · Corrida na checagem de saque em andamento · P1 · P
 - **Problema:** `checkActiveWithdrawals` roda antes do lock e fora de transação. Duas requisições com chaves de idempotência diferentes passam as duas.
