@@ -26,6 +26,12 @@ Regra geral: o `merchantId` vem **sempre do token JWT** (`SecurityContextService
   - [x] Quem chama é o lojista pelo terminal (SoftPOS loga com o usuário do lojista). `merchantId` saiu do `TransactionRequest`; o lojista vem do token. Teste: token de A com `merchantId` de B no corpo → autoriza para A (`MerchantOwnershipSecurityTest`).
   - [x] Teste: `terminalSn` de outro lojista ou inexistente → 403; terminal inativo → recusado, sem chamar o switch (`AuthorizeTransactionUseCaseTest`).
 
+### SEC-02a · Terminal lido do banco sem dono e sem status · P0 · P
+- **Problema:** o `TerminalMapper` (MapStruct) montava o `Terminal` com `merchantId` nulo e status `INACTIVE` (forçado pelo construtor); o `toEntity` ignorava o dono. Com a validação do SEC-02, toda venda era recusada. Encontrado no teste ponta a ponta com os quatro serviços (2026-12-03); os testes unitários usavam mock.
+- **Critérios de aceite:**
+  - [x] `Terminal.restore(...)` e mapeamento manual nos dois sentidos (`TerminalMapperTest`).
+  - [x] Venda real aprovada pelo SoftPOS → merchant-service → switch → simulador.
+
 ### SEC-03 · Endpoints com `{id}` do lojista na URL · P0 · M
 - **Problema:** não há verificação de dono em:
   - `GET  /merchants/{id}/anticipation/available`
