@@ -32,6 +32,6 @@ Regras:
 ## Consequências
 
 - O saldo deixa de mostrar valores a receber; "a receber" vem da agenda (`settlement_entry`).
-- Créditos antigos feitos na autorização foram estornados por `database/fix_db01_estorno_credito_autorizacao.sql`.
+- Créditos antigos feitos na autorização foram estornados por `db/migration/V4__estorno_credito_autorizacao_db01.sql` (antes `database/fix_db01_estorno_credito_autorizacao.sql`).
 - O settlement-service precisa liquidar por parcela (antes liquidava por venda e marcava todas as parcelas como pagas).
 - A antecipação tem um único fluxo (`PrepaymentUseCase`): trava a parcela, aceita só `SCHEDULED` e lança com `correlation_id` = id da parcela (`PREPAYMENT_CREDIT:<id>`, `PREPAYMENT_FEE:<id>`). A simulação (`AnticipationService`) usa o mesmo cálculo (`PrepaymentSimulation`).

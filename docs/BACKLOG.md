@@ -273,7 +273,7 @@ Detalhes e evidências de cada item em `docs/AVALIACAO_BANCO_DADOS.md`.
   - [x] Decisão registrada: `docs/adr/0001-saldo-do-lojista-e-dinheiro-liberado.md` (o saldo é só dinheiro liberado).
   - [x] merchant-service não credita na autorização (`SettlementServiceTest`).
   - [x] Constraint no banco rejeita o segundo lançamento da mesma referência (`reference_key`, `LedgerRepositoryAdapterTest` com Postgres).
-  - [x] Saldo do lojista afetado corrigido por lançamento de estorno (`database/fix_db01_estorno_credito_autorizacao.sql`).
+  - [x] Saldo do lojista afetado corrigido por lançamento de estorno (`db/migration/V4__estorno_credito_autorizacao_db01.sql`).
   - [x] settlement-service liquida por parcela gravando `reference_key`; o job rodado duas vezes credita cada parcela uma única vez (`SettlementJobIntegrationTest`, branch `fix/db-01-liquidacao-por-parcela` do `orionpay.merchant.settlement`).
 
 ### DB-01a · Dois fluxos de antecipação · P0 · P
@@ -290,10 +290,10 @@ Detalhes e evidências de cada item em `docs/AVALIACAO_BANCO_DADOS.md`.
   - [x] Resolvido pelo modelo do ADR 0001: recebível futuro não entra no saldo, então não pode ser sacado.
   - [x] Teste concorrente: saques simultâneos não ultrapassam o disponível (`LedgerRepositoryAdapterTest`).
 
-### DB-03 · Sem migrations versionadas · P0 · G
+### DB-03 · Sem migrations versionadas · P0 · G ✅
 - **O que fazer:** Flyway com baseline do schema revisado; `ddl-auto` nunca `update`.
 - **Critérios de aceite:**
-  - [ ] Banco vazio + `./mvnw flyway:migrate` reproduz o schema; aplicação sobe com `ddl-auto: validate`.
+  - [x] Banco vazio + Flyway reproduz o schema; aplicação sobe com `ddl-auto: validate` (`FlywayMigrationTest`: V1 a V5 num Postgres vazio e as 19 entidades validadas). Banco existente: `baseline-on-migrate` (validado no banco local: V1 marcado, V2 a V5 sem alterar dados).
 
 ### DB-04 · Contabilidade sem partidas dobradas · P0 · G
 - **O que fazer:** journal com ≥ 2 lançamentos e débitos = créditos; `NOT NULL` e `CHECK` em `ledger_entry` (`type`, `amount > 0`, `account_id`).

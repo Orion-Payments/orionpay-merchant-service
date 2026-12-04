@@ -48,7 +48,7 @@ import static org.assertj.core.api.Assertions.assertThat;
         "spring.jpa.hibernate.ddl-auto=create-drop",
         "spring.jpa.properties.hibernate.hbm2ddl.create_namespaces=true"
 })
-@Sql(scripts = "file:database/migration_db01_ledger_reference_key.sql")
+@Sql(scripts = "classpath:db/migration/V2__ledger_reference_key.sql")
 @Transactional(propagation = Propagation.NOT_SUPPORTED) // cada chamada com a própria transação, como em produção
 class PrepaymentUseCaseIntegrationTest {
 

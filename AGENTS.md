@@ -34,12 +34,11 @@ Leia a regra que cobre a sua tarefa:
 
 ## Banco de dados
 
-- Não há Flyway (DB-03). Mudanças de schema são scripts em `database/`, aplicados manualmente **antes** do deploy (produção usa `ddl-auto: validate`).
-- Ordem já pendente de deploy:
-  1. Scripts de banco: `database/migration_db01_ledger_reference_key.sql`, `database/migration_fin03_refusal_reason.sql`, `database/migration_adr0002_payout_instruction_legada.sql` (só marca `ops.payout_instruction` como legada), depois `database/fix_db01_estorno_credito_autorizacao.sql`.
-  2. Este serviço **junto** com o `orionpay.merchant.settlement`. Defina `PIX_ISPB` com o ISPB real: o padrão `00000000` é só para o ambiente local (FIN-09).
-  3. `orionpay-merchant-payout` (o `stuckWithdrawalJob` consulta o banco pelo id fim a fim que este serviço passa a gravar; ADR 0002).
-  4. `orionpay-merchant-reconciliation` **junto ou depois** do payout: ela deixou de resolver saques presos, então antes do payout eles ficariam sem dono.
+- **Flyway (DB-03):** os quatro schemas deste serviço (`core`, `ops`, `accounting`, `audit`) são controlados pelas migrations em `src/main/resources/db/migration` (histórico em `core.flyway_schema_history`). O Hibernate só valida (`ddl-auto: validate` em todos os profiles). Mudança de schema = **nova** migration `V<n>__descricao.sql` (nunca editar uma já aplicada). Bancos existentes entram sozinhos com `baseline-on-migrate`. `database/` guarda só seeds e scripts de consulta.
+- Ordem de deploy pendente:
+  1. Este serviço **junto** com o `orionpay.merchant.settlement` (o Flyway aplica V2 a V5 na subida: `reference_key`, `refusal_reason`, estorno do DB-01 e `payout_instruction` legada). Defina `PIX_ISPB` com o ISPB real: o padrão `00000000` é só para o ambiente local (FIN-09).
+  2. `orionpay-merchant-payout` (o `stuckWithdrawalJob` consulta o banco pelo id fim a fim que este serviço grava; ADR 0002).
+  3. `orionpay-merchant-reconciliation` **junto ou depois** do payout: ela deixou de resolver saques presos, então antes do payout eles ficariam sem dono.
 - O switch (`orionpay-switch-adq`) precisa devolver `nsu_acquirer` e `authorization_code` no `AuthorizeResponse` (`src/main/proto/acquirer_switch.proto`) **antes** deste serviço subir: sem eles, toda venda aprovada é recusada aqui (DB-05).
 - O banco `orion_payments` é compartilhado: os schemas `switch`, `visa_interchange` e as tabelas `batch_*` são de outros serviços. Este serviço usa `core`, `ops`, `accounting`, `audit`.
 - Dados locais são de teste (CNPJs inválidos, transações geradas por `database/insert_test_data.sql`). Correção de saldo é sempre por **lançamento de estorno**, nunca `UPDATE` direto no histórico.

@@ -45,7 +45,7 @@ public class LedgerEntryEntity {
 
     /**
      * Identidade do fato contábil: '<TIPO>:<correlation_id>'. Índice único parcial no banco
-     * (database/migration_db01_ledger_reference_key.sql) impede lançar o mesmo fato duas vezes (DB-01).
+     * (db/migration/V2__ledger_reference_key.sql) impede lançar o mesmo fato duas vezes (DB-01).
      */
     @Column(name = "reference_key", length = 150)
     private String referenceKey;

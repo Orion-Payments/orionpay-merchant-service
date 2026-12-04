@@ -45,7 +45,7 @@ public class TransactionEntity {
     @Column(name = "authorization_code", length = 50) // Campo extra solicitado
     private String authorizationCode;
 
-    @Column(name = "refusal_reason", length = 255) // FIN-03: motivo da recusa (database/migration_fin03_refusal_reason.sql)
+    @Column(name = "refusal_reason", length = 255) // FIN-03: motivo da recusa (db/migration/V3__transaction_refusal_reason.sql)
     private String refusalReason;
 
     @Column(length = 3)
