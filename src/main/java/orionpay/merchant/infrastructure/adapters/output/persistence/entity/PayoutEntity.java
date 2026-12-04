@@ -36,6 +36,10 @@ public class PayoutEntity {
     @Column(name = "completed_at")
     private LocalDateTime completedAt;
 
+    /** FIN-09: id fim a fim do PIX, gravado antes de chamar o banco (consulta de saque preso, ADR 0002). */
+    @Column(name = "external_reference")
+    private String externalReference;
+
     public enum PayoutStatus {
         PENDING,
         PROCESSING,

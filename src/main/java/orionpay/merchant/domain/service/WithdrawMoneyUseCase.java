@@ -12,6 +12,7 @@ import orionpay.merchant.domain.excepion.InsufficientFundsException; // Import n
 import orionpay.merchant.domain.excepion.PayoutPendingException;
 import orionpay.merchant.domain.model.IdempotencyResult;
 import orionpay.merchant.domain.model.LedgerAccount; // Keep for saveEntry, but not for balance check
+import orionpay.merchant.domain.model.PixEndToEndIdGenerator;
 import orionpay.merchant.domain.model.enums.EntryType;
 import orionpay.merchant.infrastructure.adapters.input.rest.dto.WithdrawRequest;
 import orionpay.merchant.infrastructure.adapters.output.persistence.entity.PayoutEntity;
@@ -32,6 +33,7 @@ public class WithdrawMoneyUseCase {
     private final JpaPayoutRepository payoutRepository;
     private final PaymentServicePort paymentService;
     private final IdempotencyService idempotencyService;
+    private final PixEndToEndIdGenerator endToEndIdGenerator;
 
     /**
      * @param merchantId lojista autenticado, vindo do token (SEC-01). Nunca do corpo da requisição.
@@ -58,7 +60,7 @@ public class WithdrawMoneyUseCase {
             log.info("Integrando com Gateway PIX para Payout: {}", payout.getId());
             // Adicionando log para verificar o valor do amount antes de enviar para o PaymentService
             log.info(">>> [WithdrawMoneyUseCase] Valor do amount antes de chamar PaymentService: {}", request.amount());
-            boolean success = paymentService.processPixPayout(request.pixKey(), request.amount());
+            boolean success = paymentService.processPixPayout(request.pixKey(), request.amount(), payout.getExternalReference());
 
             if (success) {
                 confirmPayout(payout, idempotencyKey);
@@ -138,7 +140,12 @@ public class WithdrawMoneyUseCase {
         payout.setAmount(request.amount());
         payout.setPixKey(request.pixKey());
         payout.setStatus(PayoutEntity.PayoutStatus.PENDING);
+        // FIN-09: o id fim a fim do PIX é gravado ANTES de chamar o banco. Se o banco não responder, é por ele
+        // que o orionpay-merchant-payout consulta o banco depois (ADR 0002).
+        String endToEndId = endToEndIdGenerator.generate();
+        payout.setExternalReference(endToEndId);
         payout = payoutRepository.save(payout);
+        payout.setExternalReference(endToEndId);
 
         // 5. Cria a entrada contábil na tabela ledger_entry com o amount positivo e o type configurado explicitamente como "DEBIT".
         // O amount já é positivo aqui.

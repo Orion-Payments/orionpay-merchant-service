@@ -14,6 +14,7 @@ import orionpay.merchant.domain.excepion.InsufficientFundsException;
 import orionpay.merchant.domain.excepion.PayoutPendingException;
 import orionpay.merchant.domain.model.IdempotencyResult;
 import orionpay.merchant.domain.model.LedgerAccount;
+import orionpay.merchant.domain.model.PixEndToEndIdGenerator;
 import orionpay.merchant.infrastructure.adapters.input.rest.dto.WithdrawRequest;
 import orionpay.merchant.infrastructure.adapters.output.persistence.entity.PayoutEntity;
 import orionpay.merchant.infrastructure.adapters.output.persistence.reposittory.JpaPayoutRepository;
@@ -43,6 +44,8 @@ class WithdrawMoneyUseCaseTest {
     private PaymentServicePort paymentService;
     @Mock
     private IdempotencyService idempotencyService;
+    @Mock
+    private PixEndToEndIdGenerator endToEndIdGenerator;
 
     @InjectMocks
     private WithdrawMoneyUseCase useCase;
@@ -75,14 +78,43 @@ class WithdrawMoneyUseCaseTest {
         payout.setAmount(request.amount());
         when(payoutRepository.save(any())).thenReturn(payout);
         
-        when(paymentService.processPixPayout("pix-key-123", request.amount())).thenReturn(true);
+        when(paymentService.processPixPayout(eq("pix-key-123"), eq(request.amount()), any())).thenReturn(true);
 
         // Act
         useCase.execute(merchantId, request, idempotencyKey);
 
         // Assert
-        verify(paymentService).processPixPayout("pix-key-123", request.amount());
+        verify(paymentService).processPixPayout(eq("pix-key-123"), eq(request.amount()), any());
         verify(idempotencyService).saveSuccess(eq(idempotencyKey), anyString());
+    }
+
+    /**
+     * FIN-09: o id fim a fim do PIX é gravado no saque (external_reference) ANTES de chamar o banco e é o mesmo
+     * enviado ao PIX. Sem ele o payout não tem como consultar o banco sobre um saque preso por timeout (ADR 0002).
+     */
+    @Test
+    void shouldRecordEndToEndIdBeforeCallingPix_AndSendTheSameId() {
+        String e2e = "E12345678202612042107AbCdEf12345";
+        when(endToEndIdGenerator.generate()).thenReturn(e2e);
+        when(payoutRepository.existsByMerchantIdAndStatusIn(any(), any())).thenReturn(false);
+        when(idempotencyService.checkAndLock(idempotencyKey)).thenReturn(null);
+        when(ledgerRepository.deductBalanceAtomic(merchantId, request.amount())).thenReturn(1);
+        when(ledgerRepository.findByMerchantId(merchantId)).thenReturn(Optional.of(
+                LedgerAccount.create(UUID.randomUUID(), merchantId, "ACC", new BigDecimal("1000.00"))));
+        when(payoutRepository.save(any())).thenAnswer(inv -> {
+            PayoutEntity saved = inv.getArgument(0);
+            if (saved.getId() == null) saved.setId(UUID.randomUUID());
+            return saved;
+        });
+        when(paymentService.processPixPayout(eq("pix-key-123"), eq(request.amount()), eq(e2e))).thenReturn(true);
+
+        useCase.execute(merchantId, request, idempotencyKey);
+
+        org.mockito.ArgumentCaptor<PayoutEntity> saved = org.mockito.ArgumentCaptor.forClass(PayoutEntity.class);
+        org.mockito.InOrder order = inOrder(payoutRepository, paymentService);
+        order.verify(payoutRepository).save(saved.capture());
+        order.verify(paymentService).processPixPayout("pix-key-123", request.amount(), e2e);
+        org.assertj.core.api.Assertions.assertThat(saved.getAllValues().get(0).getExternalReference()).isEqualTo(e2e);
     }
 
     @Test
@@ -98,7 +130,7 @@ class WithdrawMoneyUseCaseTest {
             saved.setId(UUID.randomUUID());
             return saved;
         });
-        when(paymentService.processPixPayout("pix-key-123", request.amount())).thenReturn(true);
+        when(paymentService.processPixPayout(eq("pix-key-123"), eq(request.amount()), any())).thenReturn(true);
         ArgumentCaptor<PayoutEntity> payoutCaptor = ArgumentCaptor.forClass(PayoutEntity.class);
 
         // When
@@ -161,7 +193,7 @@ class WithdrawMoneyUseCaseTest {
         when(payoutRepository.save(any())).thenReturn(payout);
         when(payoutRepository.findById(any())).thenReturn(Optional.of(payout));
         
-        when(paymentService.processPixPayout("pix-key-123", request.amount())).thenReturn(false);
+        when(paymentService.processPixPayout(eq("pix-key-123"), eq(request.amount()), any())).thenReturn(false);
 
         DomainException ex = assertThrows(DomainException.class, () -> useCase.execute(merchantId, request, idempotencyKey));
         assertThat(ex.getMessage()).isEqualTo("O banco recusou o pagamento.");
@@ -184,7 +216,7 @@ class WithdrawMoneyUseCaseTest {
         payout.setAmount(request.amount());
         when(payoutRepository.save(any())).thenReturn(payout);
         
-        when(paymentService.processPixPayout("pix-key-123", request.amount())).thenThrow(new RuntimeException(new SocketTimeoutException("Read timed out")));
+        when(paymentService.processPixPayout(eq("pix-key-123"), eq(request.amount()), any())).thenThrow(new RuntimeException(new SocketTimeoutException("Read timed out")));
 
         assertThrows(PayoutPendingException.class, () -> useCase.execute(merchantId, request, idempotencyKey));
         assertThat(payout.getStatus()).isEqualTo(PayoutEntity.PayoutStatus.WAITING_BANK_CONFIRMATION);

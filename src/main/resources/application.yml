@@ -91,3 +91,7 @@ grpc:
     adquiring-switch-service:
       address: 'static://172.17.78.17:50051'
       negotiation-type: plaintext
+# FIN-09: ISPB do participante PIX usado no id fim a fim dos saques (8 dígitos). 00000000 = placeholder local.
+orionpay:
+  pix:
+    ispb: ${PIX_ISPB:00000000}

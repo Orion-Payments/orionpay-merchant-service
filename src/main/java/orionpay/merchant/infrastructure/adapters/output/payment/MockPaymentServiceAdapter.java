@@ -11,9 +11,9 @@ import java.math.BigDecimal;
 public class MockPaymentServiceAdapter implements PaymentServicePort {
 
     @Override
-    public boolean processPixPayout(String pixKey, BigDecimal amount) {
+    public boolean processPixPayout(String pixKey, BigDecimal amount, String endToEndId) {
         // Construindo um JSON simples para logar o que seria enviado
-        String jsonPayload = String.format("{\"pixKey\": \"%s\", \"amount\": %s}", pixKey, amount.toPlainString());
+        String jsonPayload = String.format("{\"pixKey\": \"%s\", \"amount\": %s, \"endToEndId\": \"%s\"}", pixKey, amount.toPlainString(), endToEndId);
         log.info(">>> [MOCK PIX SERVICE] Enviando para o switch: {}", jsonPayload);
 
         // Simulação de sucesso imediato
