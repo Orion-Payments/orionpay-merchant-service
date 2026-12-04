@@ -1,6 +1,7 @@
 package orionpay.merchant.domain.model;
 
 import lombok.Builder;
+import lombok.ToString;
 import lombok.Value;
 
 import java.math.BigDecimal; // Importar BigDecimal
@@ -19,10 +20,10 @@ public final class Authorization {
         String terminalId;
         BigDecimal amount; // Alterado de long amountInCents para BigDecimal amount
         int currencyCode;
-        String pinBlock;
+        @ToString.Exclude String pinBlock;      // SEC-06: nunca no toString (log)
         String panMasked;
-        String pan;
-        String cardHolderName;
+        @ToString.Exclude String pan;           // SEC-06: PAN completo só vai no gRPC (canal com TLS)
+        @ToString.Exclude String cardHolderName;
     }
 
     @Value
