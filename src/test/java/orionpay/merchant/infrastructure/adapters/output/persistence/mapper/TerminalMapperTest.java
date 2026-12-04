@@ -54,4 +54,19 @@ class TerminalMapperTest {
         // When / Then
         assertThat(mapper.toDomain(entity).getStatus()).isEqualTo(TerminalStatus.IN_TRANSIT);
     }
+
+    @Test
+    void shouldKeepOwner_WhenConvertingTerminalToEntity() {
+        // Given: merchant_id é obrigatório na tabela core.terminal
+        UUID merchantId = UUID.randomUUID();
+        Terminal terminal = Terminal.restore(UUID.randomUUID(), "SN-2", "POS", merchantId, TerminalStatus.ACTIVE);
+
+        // When
+        TerminalEntity entity = mapper.toEntity(terminal);
+
+        // Then
+        assertThat(entity.getMerchant()).isNotNull();
+        assertThat(entity.getMerchant().getId()).isEqualTo(merchantId);
+        assertThat(entity.getStatus()).isEqualTo(TerminalStatus.ACTIVE);
+    }
 }
