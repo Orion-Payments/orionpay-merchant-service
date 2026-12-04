@@ -87,6 +87,7 @@ class MerchantOwnershipSecurityTest {
     @MockitoBean private AuthorizeTransactionUseCase authorizeTransactionUseCase;
     @MockitoBean private GetTransactionExtratoUseCase getTransactionExtratoUseCase;
     @MockitoBean private RefundTransactionUseCase refundTransactionUseCase;
+    @MockitoBean private orionpay.merchant.infrastructure.adapters.output.ratelimit.ReceiptRateLimiter receiptRateLimiter;
 
     private String tokenMerchantA;
     private String tokenAdmin;
@@ -95,6 +96,8 @@ class MerchantOwnershipSecurityTest {
     void setUp() {
         tokenMerchantA = tokenFor("lojista-a@orionpay.com", UserRole.ROLE_MERCHANT, MERCHANT_A);
         tokenAdmin = tokenFor("admin@orionpay.com", UserRole.ROLE_ADMIN, null);
+        // SEC-05: estes testes são de dono, não de limite; o limite tem teste próprio
+        org.mockito.Mockito.when(receiptRateLimiter.tryAcquire(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any())).thenReturn(true);
     }
 
     // ---------------------------------------------------------------- SEC-01: saque

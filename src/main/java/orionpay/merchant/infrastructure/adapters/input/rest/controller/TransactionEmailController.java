@@ -1,5 +1,7 @@
 package orionpay.merchant.infrastructure.adapters.input.rest.controller;
 
+import orionpay.merchant.domain.excepion.TooManyRequestsException;
+import orionpay.merchant.infrastructure.adapters.output.ratelimit.ReceiptRateLimiter;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
@@ -19,6 +21,7 @@ public class TransactionEmailController {
 
     private final SendEmailReceiptUseCase sendEmailReceiptUseCase;
     private final SecurityContextService securityContextService;
+    private final ReceiptRateLimiter receiptRateLimiter;
 
     /**
      * Envia o comprovante de uma transação do lojista autenticado.
@@ -30,6 +33,10 @@ public class TransactionEmailController {
             @Valid @RequestBody EmailRequest request) {
 
         UUID merchantId = securityContextService.getCurrentMerchantId();
+        // SEC-05: anti-spam (3 por transação e 10 por lojista, por hora)
+        if (!receiptRateLimiter.tryAcquire(merchantId, transactionId)) {
+            throw new TooManyRequestsException("Limite de envio de comprovantes atingido. Tente novamente mais tarde.");
+        }
         sendEmailReceiptUseCase.execute(transactionId, merchantId, request.email());
         return ResponseEntity.accepted().build();
     }
