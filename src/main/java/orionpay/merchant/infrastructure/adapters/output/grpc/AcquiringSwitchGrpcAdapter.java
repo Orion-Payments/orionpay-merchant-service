@@ -96,18 +96,22 @@ public class AcquiringSwitchGrpcAdapter implements AcquiringSwitchPort {
         return builder.build();
     }
 
+    /**
+     * DB-05: NSU e código de autorização vêm dos campos próprios do contrato. Campo ausente vira nulo;
+     * o código de resposta nunca ocupa o lugar deles. Quem decide recusar é o caso de uso.
+     */
     private Authorization.Result toDomainResult(AuthorizeResponse r) {
-        // CORREÇÃO TEMPORÁRIA: Usando statusCode para nsuAcquirer e nsuBrand
-        // para evitar "value too long for type character varying(20)"
-        // O ideal seria que o .proto e/ou o banco de dados tivessem campos adequados.
-        String shortCode = r.getStatusCode() != null && r.getStatusCode().length() <= 20 ? r.getStatusCode() : "UNKNOWN";
-
         return Authorization.Result.builder()
                 .id(UUID.fromString(r.getTransactionId()))
                 .responseCode(r.getStatusCode())
-                .nsuAcquirer(shortCode) // Usando statusCode, que é curto
-                .nsuBrand(shortCode)    // Usando statusCode, que é curto
+                .nsuAcquirer(blankToNull(r.getNsuAcquirer()))
+                .nsuBrand(blankToNull(r.getNsuBrand()))
+                .authorizationCode(blankToNull(r.getAuthorizationCode()))
                 .authorizedAt(Instant.now())
                 .build();
+    }
+
+    private static String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
     }
 }

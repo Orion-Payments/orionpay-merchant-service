@@ -35,7 +35,9 @@ public class TransactionController {
             @Valid @RequestBody TransactionRequest request,
             @RequestHeader("X-Idempotency-Key") String idempotencyKey
     ) {
-        TransactionResponse response = authorizeUseCase.execute(request, idempotencyKey);
+        // SEC-02: o lojista vem do token; o terminal informado precisa ser dele (validado no caso de uso).
+        UUID merchantId = securityContextService.getCurrentMerchantId();
+        TransactionResponse response = authorizeUseCase.execute(merchantId, request, idempotencyKey);
         return ResponseEntity.ok(response);
     }
 

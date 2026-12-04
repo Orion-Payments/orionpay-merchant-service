@@ -8,11 +8,14 @@ import org.springframework.stereotype.Service;
 import orionpay.merchant.application.ports.output.AcquiringSwitchPort;
 import orionpay.merchant.application.ports.output.EventPublisherPort;
 import orionpay.merchant.domain.excepion.DomainException;
+import orionpay.merchant.domain.excepion.ForbiddenException;
+import orionpay.merchant.domain.model.enums.TerminalStatus;
 import orionpay.merchant.domain.model.*;
 import orionpay.merchant.infrastructure.adapters.input.rest.dto.TransactionRequest;
 import orionpay.merchant.infrastructure.adapters.input.rest.dto.TransactionResponse;
 import orionpay.merchant.infrastructure.adapters.output.persistence.reposittory.MerchantRepository;
 import orionpay.merchant.infrastructure.adapters.output.persistence.reposittory.PricingRepository;
+import orionpay.merchant.infrastructure.adapters.output.persistence.reposittory.TerminalRepository;
 import orionpay.merchant.infrastructure.adapters.output.persistence.reposittory.TransactionRepository;
 
 import java.math.BigDecimal;
@@ -31,10 +34,18 @@ public class AuthorizeTransactionUseCase {
     private final PricingRepository pricingRepository;
     private final IdempotencyService idempotencyService;
     private final EventPublisherPort eventPublisher;
+    private final TerminalRepository terminalRepository;
 
+    /**
+     * @param merchantId lojista autenticado, vindo do token (SEC-02). Nunca do corpo da requisição.
+     */
     @Transactional
     @CacheEvict(value = "dashboard_summary", allEntries = true)
-    public TransactionResponse execute(TransactionRequest request, String idempotencyKey) {
+    public TransactionResponse execute(UUID merchantId, TransactionRequest request, String idempotencyKey) {
+        // SEC-02: o terminal precisa ser do lojista do token e estar ativo. Validado antes da trava de
+        // idempotência para que uma recusa determinística não prenda a chave.
+        validateTerminal(merchantId, request.terminalSn());
+
         IdempotencyResult cachedResult = idempotencyService.checkAndLock(idempotencyKey);
         if (cachedResult != null) {
             if ("SUCCESS".equals(cachedResult.getStatus())) {
@@ -46,9 +57,10 @@ public class AuthorizeTransactionUseCase {
         }
 
         try {
-            log.info("Iniciando autorização de transação para o merchantId: {} | Valor: {}", request.merchantId(), request.amount());
+            log.info("Iniciando autorização de transação para o merchantId: {} | Terminal: {} | Valor: {}",
+                    merchantId, request.terminalSn(), request.amount());
 
-            Merchant merchant = merchantRepository.findById(request.merchantId())
+            Merchant merchant = merchantRepository.findById(merchantId)
                     .orElseThrow(() -> new DomainException("Lojista não encontrado.", "MERCHANT_NOT_FOUND"));
 
             var pricing = pricingRepository.findCurrentPricing(merchant.getId(), request.productType())
@@ -89,8 +101,19 @@ public class AuthorizeTransactionUseCase {
                 throw new DomainException(errorMsg);
             }
 
+            // DB-05: aprovação exige o NSU e o código de autorização reais devolvidos pelo switch.
+            if (isBlank(authResult.getNsuAcquirer()) || isBlank(authResult.getAuthorizationCode())) {
+                String errorMsg = "Autorização sem NSU ou código de autorização. Venda recusada.";
+                log.error("{} Transação {} | Id no switch: {} | Código de resposta: {}. Conciliar com o switch.",
+                        errorMsg, transaction.getId(), authResult.getId(), authResult.getResponseCode());
+                transaction.decline(errorMsg);
+                transactionRepository.save(transaction);
+                idempotencyService.saveError(idempotencyKey, errorMsg);
+                throw new DomainException(errorMsg, "AUTHORIZATION_DATA_MISSING");
+            }
+
             transaction.calculateNetValue(pricing.getMdrPercentage());
-            transaction.processApproval(authResult.getNsuAcquirer(), authResult.getNsuBrand());
+            transaction.processApproval(authResult.getNsuAcquirer(), authResult.getAuthorizationCode());
 
             transactionRepository.save(transaction);
             log.info("Transação autorizada e persistida com sucesso. ID: {} | NSU: {}", transaction.getId(), transaction.getNsu());
@@ -114,12 +137,26 @@ public class AuthorizeTransactionUseCase {
             return response;
 
         } catch (Exception e) {
-            log.error("Erro inesperado ao autorizar transação para merchantId: {}", request.merchantId(), e);
+            log.error("Erro inesperado ao autorizar transação para merchantId: {}", merchantId, e);
             if (!(e instanceof DomainException)) {
                 idempotencyService.releaseLock(idempotencyKey);
             }
             throw e;
         }
+    }
+
+    private void validateTerminal(UUID merchantId, String terminalSn) {
+        Terminal terminal = terminalRepository.findBySerialNumber(terminalSn)
+                .filter(t -> merchantId.equals(t.getMerchantId()))
+                // Inexistente ou de outro lojista: mesma resposta, sem revelar a quem pertence.
+                .orElseThrow(() -> new ForbiddenException("Terminal não autorizado para este lojista."));
+        if (terminal.getStatus() != TerminalStatus.ACTIVE) {
+            throw new DomainException("Terminal " + terminalSn + " inativo.", "TERMINAL_INACTIVE");
+        }
+    }
+
+    private static boolean isBlank(String value) {
+        return value == null || value.isBlank();
     }
 
     private Authorization.Request toAuthorizationRequest(Transaction transaction, TransactionRequest request) {

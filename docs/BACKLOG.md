@@ -23,8 +23,8 @@ Regra geral: o `merchantId` vem **sempre do token JWT** (`SecurityContextService
 - **Problema:** `POST /transactions/authorize` aceita qualquer `merchantId`.
 - **O que fazer:** definir quem chama este endpoint: o lojista (usar o id do token) ou o terminal/POS. No caso do terminal, validar que o `terminalSn` pertence ao lojista e criar uma role/credencial própria. Remover `merchantId` do `TransactionRequest` ou validar que ele é igual ao do token.
 - **Critérios de aceite:**
-  - [ ] Teste: token de A com `merchantId` de B → 403.
-  - [ ] Teste: `terminalSn` de outro lojista → 403.
+  - [x] Quem chama é o lojista pelo terminal (SoftPOS loga com o usuário do lojista). `merchantId` saiu do `TransactionRequest`; o lojista vem do token. Teste: token de A com `merchantId` de B no corpo → autoriza para A (`MerchantOwnershipSecurityTest`).
+  - [x] Teste: `terminalSn` de outro lojista ou inexistente → 403; terminal inativo → recusado, sem chamar o switch (`AuthorizeTransactionUseCaseTest`).
 
 ### SEC-03 · Endpoints com `{id}` do lojista na URL · P0 · M
 - **Problema:** não há verificação de dono em:
@@ -265,8 +265,10 @@ Detalhes e evidências de cada item em `docs/AVALIACAO_BANCO_DADOS.md`.
 ### DB-05 · `core.transaction` sem integridade · P0 · M
 - **O que fazer:** `NOT NULL` nas colunas obrigatórias, `CHECK (amount > 0 AND net_amount <= amount)`, NSU real do gRPC e unicidade de NSU.
 - **Critérios de aceite:**
-  - [ ] Migration aplicada sem violar os dados existentes.
-  - [ ] NSU gravado é o da adquirente, não o código de resposta.
+  - [ ] Migration aplicada sem violar os dados existentes (NOT NULL, CHECK, unicidade de NSU).
+  - [x] NSU gravado é o da adquirente, não o código de resposta: contrato gRPC com `nsu_acquirer`, `nsu_brand` e `authorization_code`; venda aprovada sem NSU ou código de autorização é recusada (`AcquiringSwitchGrpcAdapterTest`, `AuthorizeTransactionUseCaseTest`).
+  - [ ] **Dependência:** o `orionpay-switch-adq` precisa preencher esses campos no `AuthorizeResponse` antes do deploy deste serviço.
+  - [ ] Unicidade de NSU: definir o escopo. Hoje o switch usa o STAN (campo 11, 6 dígitos, reinicia) como NSU da adquirente; o campo 38 que ele grava como "NSU da bandeira" é, no ISO 8583, o código de autorização.
 
 ### DB-06 · Arredondamento de parcelas · P1 · P
 - **O que fazer:** alocar o resto dos centavos numa parcela; soma das parcelas == valor da venda.

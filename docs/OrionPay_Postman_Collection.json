@@ -20,6 +20,12 @@
       "value": "uuid_do_merchant",
       "type": "string"
     }
+,
+    {
+      "key": "terminal_sn",
+      "value": "serial_do_terminal_do_lojista",
+      "type": "string"
+    }
   ],
   "item": [
     {
@@ -147,7 +153,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"merchantId\": \"{{merchant_id}}\",\n  \"amount\": 150.00,\n  \"productType\": \"CREDIT\",\n  \"installments\": 1,\n  \"terminalId\": \"TERM001\",\n  \"cardNumber\": \"4111222233334444\",\n  \"cardHolderName\": \"JOAO DA SILVA\",\n  \"expirationDate\": \"12/28\",\n  \"cvv\": \"123\"\n}"
+              "raw": "{\n  \"amount\": 150.00,\n  \"productType\": \"CREDIT_A_VISTA\",\n  \"installments\": 1,\n  \"terminalSn\": \"{{terminal_sn}}\",\n  \"entryMode\": \"MANUAL\",\n  \"cardBrand\": \"VISA\",\n  \"cardHolderName\": \"JOAO DA SILVA\",\n  \"cardNumber\": \"4111111111111111\",\n  \"expirationDate\": \"12/28\",\n  \"cvv\": \"123\"\n}"
             },
             "url": {
               "raw": "{{base_url}}/api/v1/transactions/authorize",

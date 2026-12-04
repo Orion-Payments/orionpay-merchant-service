@@ -19,6 +19,9 @@ import orionpay.merchant.config.SecurityConfig;
 import orionpay.merchant.domain.excepion.SettlementNotFoundException;
 import orionpay.merchant.domain.model.enums.UserRole;
 import orionpay.merchant.domain.service.AnticipationService;
+import orionpay.merchant.domain.service.AuthorizeTransactionUseCase;
+import orionpay.merchant.domain.service.GetTransactionExtratoUseCase;
+import orionpay.merchant.domain.service.RefundTransactionUseCase;
 import orionpay.merchant.domain.service.AuthenticationService;
 import orionpay.merchant.domain.service.RegisterMerchantUseCase;
 import orionpay.merchant.domain.service.FinancialAgendaService;
@@ -57,7 +60,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
                 FinancialAgendaController.class,
                 DashboardController.class,
                 AuthController.class,
-                TransactionEmailController.class
+                TransactionEmailController.class,
+                TransactionController.class
         },
         excludeFilters = @ComponentScan.Filter(type = FilterType.ASSIGNABLE_TYPE, classes = JpaConfig.class)
 )
@@ -80,6 +84,9 @@ class MerchantOwnershipSecurityTest {
     @MockitoBean private AuthenticationService authenticationService;
     @MockitoBean private RegisterMerchantUseCase registerMerchantUseCase;
     @MockitoBean private SendEmailReceiptUseCase sendEmailReceiptUseCase;
+    @MockitoBean private AuthorizeTransactionUseCase authorizeTransactionUseCase;
+    @MockitoBean private GetTransactionExtratoUseCase getTransactionExtratoUseCase;
+    @MockitoBean private RefundTransactionUseCase refundTransactionUseCase;
 
     private String tokenMerchantA;
     private String tokenAdmin;
@@ -262,6 +269,30 @@ class MerchantOwnershipSecurityTest {
                 .andExpect(status().isBadRequest());
 
         verify(sendEmailReceiptUseCase, never()).execute(any(), any(), any());
+    }
+
+    // ---------------------------------------------------------------- SEC-02: autorização de transação
+
+    @Test
+    void shouldAuthorizeForTokenMerchant_WhenBodyContainsAnotherMerchantId() throws Exception {
+        // Given: o terminal do lojista A envia o id de B no corpo
+        String body = """
+                {"merchantId":"%s","amount":10.00,"productType":"CREDIT_A_VISTA","installments":1,
+                 "terminalSn":"SN-A","entryMode":"MANUAL","cardBrand":"VISA","cardHolderName":"CLIENTE",
+                 "cardNumber":"4111111111111111","expirationDate":"12/30","cvv":"123"}
+                """.formatted(MERCHANT_B);
+
+        // When
+        mockMvc.perform(post("/api/v1/transactions/authorize")
+                        .header("Authorization", bearer(tokenMerchantA))
+                        .header("X-Idempotency-Key", "idem-auth-1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isOk());
+
+        // Then: a venda é autorizada para A, nunca para B
+        verify(authorizeTransactionUseCase).execute(eq(MERCHANT_A), any(), eq("idem-auth-1"));
+        verify(authorizeTransactionUseCase, never()).execute(eq(MERCHANT_B), any(), any());
     }
 
     // ---------------------------------------------------------------- acesso legítimo continua funcionando

@@ -36,6 +36,7 @@ Leia a regra que cobre a sua tarefa:
 
 - Não há Flyway (DB-03). Mudanças de schema são scripts em `database/`, aplicados manualmente **antes** do deploy (produção usa `ddl-auto: validate`).
 - Ordem já pendente de deploy: `database/migration_db01_ledger_reference_key.sql`, depois `database/fix_db01_estorno_credito_autorizacao.sql`, depois este serviço **junto** com o `orionpay.merchant.settlement`.
+- O switch (`orionpay-switch-adq`) precisa devolver `nsu_acquirer` e `authorization_code` no `AuthorizeResponse` (`src/main/proto/acquirer_switch.proto`) **antes** deste serviço subir: sem eles, toda venda aprovada é recusada aqui (DB-05).
 - O banco `orion_payments` é compartilhado: os schemas `switch`, `visa_interchange` e as tabelas `batch_*` são de outros serviços. Este serviço usa `core`, `ops`, `accounting`, `audit`.
 - Dados locais são de teste (CNPJs inválidos, transações geradas por `database/insert_test_data.sql`). Correção de saldo é sempre por **lançamento de estorno**, nunca `UPDATE` direto no histórico.
 

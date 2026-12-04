@@ -32,6 +32,7 @@ public final class Authorization {
         String responseCode;
         String nsuAcquirer;
         String nsuBrand;
+        String authorizationCode;
         Instant authorizedAt;
     }
 }
