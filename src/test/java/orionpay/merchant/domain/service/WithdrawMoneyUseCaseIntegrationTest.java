@@ -113,6 +113,28 @@ class WithdrawMoneyUseCaseIntegrationTest {
                 .as("FIN-09: id fim a fim do PIX gravado").hasSize(32).startsWith("E");
     }
 
+    /** SEC-01: o saque usa só o lojista do token; o saldo de outro lojista nunca muda. */
+    @Test
+    void sec01_withdrawalByMerchantA_neverTouchesMerchantB() {
+        UUID merchantB = UUID.randomUUID();
+        UUID accountB = UUID.randomUUID();
+        jdbc.update("INSERT INTO core.merchant (id, document, legal_name, email, status, created_at) VALUES (?, ?, 'Lojista B', 'b@t.com', 'ACTIVE', now())",
+                merchantB, String.valueOf(System.nanoTime()).substring(1, 15));
+        jdbc.update("INSERT INTO accounting.ledger_account (id, account_id, merchant_id, account_code, balance, active, version) VALUES (?, ?, ?, ?, 5000.00, true, 0)",
+                accountB, UUID.randomUUID(), merchantB, "ACC-" + merchantB.toString().substring(0, 8));
+        org.mockito.Mockito.when(paymentService.processPixPayout(any(), any(), any())).thenReturn(true);
+
+        // When: o lojista A (do token) saca
+        useCase.execute(merchantId, new WithdrawRequest(new BigDecimal("300.00"), "chave@pix"), "idem-sec01");
+
+        // Then: só A foi debitado; B intacto, sem saque nem lançamento
+        assertThat(balance()).isEqualByComparingTo("700.00");
+        assertThat(jdbc.queryForObject("SELECT balance FROM accounting.ledger_account WHERE id = ?", BigDecimal.class, accountB))
+                .isEqualByComparingTo("5000.00");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM accounting.payout WHERE merchant_id = ?", Integer.class, merchantB)).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM accounting.ledger_entry WHERE account_id = ?", Integer.class, accountB)).isZero();
+    }
+
     @Test
     void fin01_whenPayoutSaveFails_balanceIsUntouchedAndNoOrphanEntry() {
         doThrow(new RuntimeException("falha simulada ao gravar o saque")).when(payoutRepository).save(any(PayoutEntity.class));
