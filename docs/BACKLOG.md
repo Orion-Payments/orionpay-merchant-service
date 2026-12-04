@@ -301,15 +301,15 @@ Detalhes e evidências de cada item em `docs/AVALIACAO_BANCO_DADOS.md`.
   - [ ] Teste: journal desbalanceado é rejeitado.
   - [ ] Job de conciliação alerta journal desbalanceado.
 
-### DB-05 · `core.transaction` sem integridade · P0 · M
+### DB-05 · `core.transaction` sem integridade · P0 · M ✅
 - **O que fazer:** `NOT NULL` nas colunas obrigatórias, `CHECK (amount > 0 AND net_amount <= amount)`, NSU real do gRPC e unicidade de NSU.
 - **Critérios de aceite:**
-  - [ ] Migration aplicada sem violar os dados existentes (NOT NULL, CHECK, unicidade de NSU).
+  - [x] Migration aplicada sem violar os dados existentes (NOT NULL, CHECK, unicidade de NSU): `V6__transaction_integrity.sql`, aplicada no banco local; `TransactionIntegrityMigrationTest`.
   - [x] NSU gravado é o da adquirente, não o código de resposta: contrato gRPC com `nsu_acquirer`, `nsu_brand` e `authorization_code`; venda aprovada sem NSU ou código de autorização é recusada (`AcquiringSwitchGrpcAdapterTest`, `AuthorizeTransactionUseCaseTest`).
   - [x] **Dependência:** o `orionpay-switch-adq` precisa preencher esses campos no `AuthorizeResponse` antes do deploy deste serviço. Atendida (ver o critério seguinte).
   - [x] O `orionpay-switch-adq` devolve NSU (STAN), RRN e código de autorização (PR #1 do switch); o simulador `gateway-visa` devolve DE 37/38 nas aprovações (PR #1 do simulador). Validado no teste ponta a ponta de 2026-12-03.
-  - [ ] Preencher `core.transaction.terminal_id` (FK) com o terminal validado; hoje só o serial é gravado.
-  - [ ] Unicidade de NSU: definir o escopo. Hoje o switch usa o STAN (campo 11, 6 dígitos, reinicia) como NSU da adquirente; o campo 38 que ele grava como "NSU da bandeira" é, no ISO 8583, o código de autorização.
+  - [x] `core.transaction.terminal_id` (FK) preenchido com o terminal validado (o `TransactionRepositoryAdapter` já vinculava pelo serial; teste em `AuthorizeTransactionUseCaseIntegrationTest`). Só as 7 vendas legadas de 30/09/2026 ficaram sem.
+  - [x] Unicidade de NSU: escopo terminal + NSU + dia, só para NSU real (6 dígitos, STAN); as vendas legadas com o código de resposta no lugar do NSU ficam fora da regra (`ux_transaction_nsu_terminal_day`). Antes: Hoje o switch usa o STAN (campo 11, 6 dígitos, reinicia) como NSU da adquirente; o campo 38 que ele grava como "NSU da bandeira" é, no ISO 8583, o código de autorização.
 
 ### DB-05a · Consultas que leem `core.transaction` sem filtrar status · P2 · P
 - **Problema:** desde o FIN-03 as vendas negadas ficam gravadas. `JpaTransactionRepository.getSummaryByPeriod` soma `amount` de todas as transações (inclusive `DECLINED`) e junta a agenda por status antigos (`PENDING`, `SETTLED`); hoje não tem chamador. `JpaDailySummaryRepository.rebuildSummary` também lê `core.transaction` e ficou sem endpoint.

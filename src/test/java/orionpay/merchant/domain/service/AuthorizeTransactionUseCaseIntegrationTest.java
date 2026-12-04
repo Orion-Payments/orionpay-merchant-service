@@ -82,14 +82,16 @@ class AuthorizeTransactionUseCaseIntegrationTest {
     @MockitoBean private EventPublisherPort eventPublisher;
 
     private UUID merchantId;
+    private UUID terminalId;
 
     @BeforeEach
     void setUp() {
         merchantId = UUID.randomUUID();
         jdbc.update("INSERT INTO core.merchant (id, document, legal_name, email, status, created_at) VALUES (?, ?, 'Lojista', 'l@t.com', 'ACTIVE', now())",
                 merchantId, String.valueOf(System.nanoTime()).substring(0, 14));
+        terminalId = UUID.randomUUID();
         jdbc.update("INSERT INTO core.terminal (id, created_at, model, serial_number, status, merchant_id) VALUES (?, now(), 'POS', ?, 'ACTIVE', ?)",
-                UUID.randomUUID(), "SN-" + merchantId.toString().substring(0, 8), merchantId);
+                terminalId, "SN-" + merchantId.toString().substring(0, 8), merchantId);
         jdbc.update("INSERT INTO ops.merchant_pricing (id, merchant_id, product_type, mdr_percentage, anticipation_fee, effective_date) VALUES (?, ?, 'CREDIT_A_VISTA', 3.50, 2.50, current_date)",
                 UUID.randomUUID(), merchantId);
     }
@@ -112,6 +114,10 @@ class AuthorizeTransactionUseCaseIntegrationTest {
         assertThat(jdbc.queryForObject(
                 "SELECT refusal_reason FROM core.transaction WHERE merchant_id = ?", String.class, merchantId))
                 .contains("51");
+        // DB-05: a venda aponta para o terminal validado (FK core.terminal), não só para o serial
+        assertThat(jdbc.queryForObject(
+                "SELECT terminal_id FROM core.transaction WHERE merchant_id = ?", UUID.class, merchantId))
+                .isEqualTo(terminalId);
     }
 
     @Test
