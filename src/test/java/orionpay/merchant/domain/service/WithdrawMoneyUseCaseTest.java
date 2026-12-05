@@ -87,7 +87,6 @@ class WithdrawMoneyUseCaseTest {
 
     @Test
     void idempotencyKeyAlreadyFailed_throwsWithoutReserving() {
-        when(payoutRepository.existsByMerchantIdAndStatusIn(eq(merchantId), any())).thenReturn(false);
         when(idempotencyService.checkAndLock(idempotencyKey)).thenReturn(new IdempotencyResult("ERROR", null, "Previous error"));
 
         IdempotencyException ex = assertThrows(IdempotencyException.class, () -> useCase.execute(merchantId, request, idempotencyKey));
@@ -104,6 +103,7 @@ class WithdrawMoneyUseCaseTest {
 
         assertEquals("ACTIVE_WITHDRAWAL", ex.getCode());
         verifyNoInteractions(ledgerService, paymentService);
+        verify(idempotencyService).releaseLock(idempotencyKey); // a chave fica livre para depois
     }
 
     @Test
