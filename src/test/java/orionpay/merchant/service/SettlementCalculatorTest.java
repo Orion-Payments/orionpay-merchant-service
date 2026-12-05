@@ -55,6 +55,48 @@ class SettlementCalculatorTest {
         assertEquals(new BigDecimal("0.01"), totalSum);
     }
 
+    /**
+     * DB-06: propriedade das parcelas, para qualquer venda (semente fixa: o mesmo conjunto a cada execução).
+     * - soma dos brutos == valor da venda;
+     * - em cada parcela, taxa + líquido == bruto;
+     * - soma dos líquidos == líquido gravado na venda (Transaction.calculateNetValue);
+     * - nada negativo.
+     */
+    @Test
+    @DisplayName("DB-06: parcelas somam a venda e cada parcela fecha bruto = taxa + líquido")
+    void installmentsAlwaysAddUpToTheSale() {
+        java.util.Random random = new java.util.Random(20261205L);
+        for (int i = 0; i < 20_000; i++) {
+            BigDecimal amount = BigDecimal.valueOf(1 + random.nextInt(9_999_999), 2); // 0,01 a 99.999,99
+            int installments = 1 + random.nextInt(12);
+            BigDecimal mdr = BigDecimal.valueOf(random.nextInt(1000), 2);              // 0,00% a 9,99%
+            String caso = amount + " em " + installments + "x, MDR " + mdr + "%";
+
+            List<SettlementCalculator.CalculatedInstallment> parcelas = calculator.calculate(createEvent(amount, installments), mdr);
+
+            orionpay.merchant.domain.model.Transaction venda = new orionpay.merchant.domain.model.Transaction();
+            venda.setAmount(amount);
+            venda.calculateNetValue(mdr);
+
+            BigDecimal somaBruto = BigDecimal.ZERO;
+            BigDecimal somaLiquido = BigDecimal.ZERO;
+            for (SettlementCalculator.CalculatedInstallment parcela : parcelas) {
+                assertEquals(0, parcela.getGrossAmount().compareTo(parcela.getMdrAmount().add(parcela.getNetAmount())),
+                        caso + ": parcela " + parcela.getInstallmentNumber() + " com bruto " + parcela.getGrossAmount()
+                                + " != taxa " + parcela.getMdrAmount() + " + líquido " + parcela.getNetAmount());
+                org.junit.jupiter.api.Assertions.assertTrue(parcela.getGrossAmount().signum() >= 0
+                                && parcela.getMdrAmount().signum() >= 0 && parcela.getNetAmount().signum() >= 0,
+                        caso + ": valor negativo na parcela " + parcela.getInstallmentNumber());
+                somaBruto = somaBruto.add(parcela.getGrossAmount());
+                somaLiquido = somaLiquido.add(parcela.getNetAmount());
+            }
+            assertEquals(installments, parcelas.size(), caso);
+            assertEquals(0, somaBruto.compareTo(amount), caso + ": soma dos brutos " + somaBruto);
+            assertEquals(0, somaLiquido.compareTo(venda.getNetAmount()),
+                    caso + ": soma dos líquidos " + somaLiquido + " != líquido da venda " + venda.getNetAmount());
+        }
+    }
+
     private TransactionEvent createEvent(BigDecimal amount, int installments) {
         return TransactionEvent.builder()
                 .id(UUID.randomUUID())
