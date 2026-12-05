@@ -321,10 +321,12 @@ Detalhes e evidências de cada item em `docs/AVALIACAO_BANCO_DADOS.md`.
 - **Critérios de aceite:**
   - [ ] Teste: depois de autorizar, `external_reference` = `transaction_id` devolvido pelo switch.
 
-### DB-06 · Arredondamento de parcelas · P1 · P
+### DB-06 · Arredondamento de parcelas · P1 · P ✅
 - **O que fazer:** alocar o resto dos centavos numa parcela; soma das parcelas == valor da venda.
 - **Critérios de aceite:**
-  - [ ] Teste de propriedade com valores e números de parcelas aleatórios.
+  - [x] Teste de propriedade com valores e números de parcelas aleatórios (`SettlementCalculatorTest.installmentsAlwaysAddUpToTheSale`: 20 mil vendas, semente fixa). Garante soma dos brutos == venda, bruto == taxa + líquido em cada parcela, soma dos líquidos == `core.transaction.net_amount` e nada negativo.
+  - O resto do bruto já ia para a última parcela; o defeito que sobrava era o líquido arredondado à parte (ex.: 32.046,73 em 7x, MDR 0,98%: parcela 1 com bruto 4.578,10 e taxa 44,86 + líquido 4.533,23). Agora o líquido é bruto − taxa, e a taxa total usa a mesma conta da venda.
+  - Dados locais: as 738 vendas com soma diferente são todas anteriores a 01/12/2026 (geradas pelo `database/insert_test_data.sql`/código antigo); as vendas do código atual batem. Não foram corrigidas (dados de teste; correção de histórico financeiro só por lançamento auditado).
 
 ### DB-07 · Liquidações vencidas paradas · P1 · M
 - **O que fazer:** investigar o job de liquidação (2.570 vencidas em `PENDING`); booleanos `NOT NULL DEFAULT false`; alerta de pendências vencidas.

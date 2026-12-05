@@ -33,34 +33,26 @@ public class SettlementCalculator {
             throw new IllegalArgumentException("O número de parcelas deve ser maior ou igual a 1.");
         }
 
-        BigDecimal mdrRate = mdrPercentage.divide(BigDecimal.valueOf(100), 4, RoundingMode.HALF_UP);
-        BigDecimal totalMdrAmount = event.amount().multiply(mdrRate).setScale(2, RoundingMode.HALF_UP);
-        BigDecimal totalNetAmount = event.amount().subtract(totalMdrAmount).setScale(2, RoundingMode.HALF_UP);
+        // DB-06: a taxa total usa a mesma conta do líquido gravado na venda (Transaction.calculateNetValue), para a
+        // soma dos líquidos das parcelas bater com core.transaction.net_amount.
+        BigDecimal totalMdrAmount = event.amount().multiply(mdrPercentage)
+                .divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
+        BigDecimal count = BigDecimal.valueOf(installmentsCount);
+
+        // Divide só o bruto e a taxa (centavos inteiros, resto na última parcela). O líquido de cada parcela é
+        // bruto - taxa: arredondado à parte, ele perdia ou criava 1 centavo (bruto != taxa + líquido).
+        BigDecimal baseGross = event.amount().divide(count, 2, RoundingMode.DOWN);
+        BigDecimal baseMdr = totalMdrAmount.divide(count, 2, RoundingMode.DOWN);
+        BigDecimal lastGross = event.amount().subtract(baseGross.multiply(BigDecimal.valueOf(installmentsCount - 1L)));
+        BigDecimal lastMdr = totalMdrAmount.subtract(baseMdr.multiply(BigDecimal.valueOf(installmentsCount - 1L)));
 
         List<CalculatedInstallment> calculated = new ArrayList<>();
-        
-        BigDecimal accumulatedGross = BigDecimal.ZERO;
-        BigDecimal accumulatedMdr = BigDecimal.ZERO;
-        BigDecimal accumulatedNet = BigDecimal.ZERO;
 
         for (int i = 1; i <= installmentsCount; i++) {
-            BigDecimal installmentGross;
-            BigDecimal installmentMdr;
-            BigDecimal installmentNet;
-
-            if (i < installmentsCount) {
-                installmentGross = event.amount().divide(BigDecimal.valueOf(installmentsCount), 2, RoundingMode.DOWN);
-                installmentMdr = totalMdrAmount.divide(BigDecimal.valueOf(installmentsCount), 2, RoundingMode.DOWN);
-                installmentNet = totalNetAmount.divide(BigDecimal.valueOf(installmentsCount), 2, RoundingMode.DOWN);
-
-                accumulatedGross = accumulatedGross.add(installmentGross);
-                accumulatedMdr = accumulatedMdr.add(installmentMdr);
-                accumulatedNet = accumulatedNet.add(installmentNet);
-            } else {
-                installmentGross = event.amount().subtract(accumulatedGross);
-                installmentMdr = totalMdrAmount.subtract(accumulatedMdr);
-                installmentNet = totalNetAmount.subtract(accumulatedNet);
-            }
+            boolean last = i == installmentsCount;
+            BigDecimal installmentGross = last ? lastGross : baseGross;
+            BigDecimal installmentMdr = last ? lastMdr : baseMdr;
+            BigDecimal installmentNet = installmentGross.subtract(installmentMdr);
 
             // CORREÇÃO DA DATA DE LIQUIDAÇÃO:
             // 1. Pega os dias padrão do produto (DEBIT = 1, CREDIT = 30)
