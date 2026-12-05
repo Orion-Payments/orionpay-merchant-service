@@ -33,3 +33,6 @@ build/
 .vscode/
 
 logs/
+
+# SEC-07: segredos locais (modelo em application-secrets.example.yaml)
+application-secrets.yaml

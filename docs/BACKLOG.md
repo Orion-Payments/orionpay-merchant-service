@@ -154,12 +154,13 @@ Regra geral: o `merchantId` vem **sempre do token JWT** (`SecurityContextService
   - [x] Teste: `TransactionRequest.toString()` e `Authorization.Request.toString()` não contêm PAN, CVV nem PIN block (`CardDataLeakTest`); o log do envio ao switch não contém o PAN (antes logava o JSON inteiro da requisição gRPC, com o PAN, a cada venda).
   - [x] Nenhuma coluna guarda o PAN completo (conferido no schema de 2026-12-04: só `card_bin` e `card_last_four`). Fica em aberto avaliar PAN cifrado desde o POS ou token (decisão de produto).
 
-### SEC-07 · Segredos com valor padrão no `application.yml` · P1 · P
+### SEC-07 · Segredos com valor padrão no `application.yml` · P1 · P ✅
 - **Problema:** JWT secret, senhas do banco e do RabbitMQ, senha de monitoramento e e-mail do SMTP estão commitados.
 - **O que fazer:** remover os valores padrão do `application.yml` (a aplicação deve falhar se não estiverem definidos) e deixá-los só em `application-local.yml`. **Rotacionar** o JWT secret, porque o atual está público no histórico do git.
 - **Critérios de aceite:**
-  - [ ] Subir sem `JWT_SECRET` no profile padrão → a aplicação não inicia.
-  - [ ] Novo secret gerado e o antigo invalidado.
+  - [x] Subir sem `JWT_SECRET` no profile padrão → a aplicação não inicia ("JWT_SECRET não definido", conferido com o jar; `JwtSecretRequiredTest`). Antes subia: o Spring deixava `${JWT_SECRET}` como texto literal no segredo. Também barra segredo com menos de 32 bytes (HS256).
+  - [x] Novo secret gerado e o antigo invalidado: o JWT secret local é novo e aleatório (só no `application-secrets.yaml`, ignorado pelo git); tokens assinados com o antigo deixam de valer. Os segredos também saíram do `application-local.yml` (em vez de ficar nele, como o item sugeria: o repositório é público).
+  - Produção: definir um `JWT_SECRET` novo; nunca reaproveitar valores que já foram ao GitHub. O e-mail do SMTP (`username`) continua no yml: não é segredo.
 
 ### SEC-08 · CORS inconsistente · P2 · P
 - **Problema:** `@CrossOrigin("*")` no `DashboardController` e `@CrossOrigin` no `AuthController`, enquanto o `SecurityConfig` é restrito.

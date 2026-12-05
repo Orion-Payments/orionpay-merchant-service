@@ -6,7 +6,7 @@ spring:
   datasource:
     url: jdbc:postgresql://localhost:5432/orion_payments
     username: postgres
-    password: admin
+    password: ${SPRING_DATASOURCE_PASSWORD}
   jpa:
     hibernate:
       ddl-auto: validate # DB-03: o schema vem do Flyway; o Hibernate não altera mais o banco
@@ -18,7 +18,7 @@ spring:
     host: localhost
     port: 5672
     username: admin
-    password: admin
+    password: ${SPRING_RABBITMQ_PASS}
   data:
     redis:
       host: localhost
@@ -46,7 +46,7 @@ server:
 
 # --- SEGURANÇA E JWT ---
 jwt:
-  secret: "404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970"
+  secret: ${JWT_SECRET}
   access-token-expiration-minutes: 60
   refresh-token-expiration-days: 7
 
