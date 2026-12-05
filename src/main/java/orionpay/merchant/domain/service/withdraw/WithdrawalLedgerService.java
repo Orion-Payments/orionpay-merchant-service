@@ -2,6 +2,7 @@ package orionpay.merchant.domain.service.withdraw;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import orionpay.merchant.domain.excepion.DomainException;
@@ -29,6 +30,10 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class WithdrawalLedgerService {
 
+    /** Código de erro de saque em andamento (FIN-04). */
+    public static final String ACTIVE_WITHDRAWAL = "ACTIVE_WITHDRAWAL";
+    private static final String ACTIVE_WITHDRAWAL_INDEX = "ux_payout_active_per_merchant";
+
     private final LedgerRepository ledgerRepository;
     private final JpaPayoutRepository payoutRepository;
 
@@ -55,6 +60,17 @@ public class WithdrawalLedgerService {
         payout.setStatus(PayoutEntity.PayoutStatus.PENDING);
         payout.setExternalReference(endToEndId); // FIN-09: gravado antes de chamar o banco
         payout = payoutRepository.save(payout);
+        try {
+            // FIN-04: grava já, para o índice ux_payout_active_per_merchant barrar um segundo saque em andamento
+            // aqui dentro (e não no COMMIT). A exceção desfaz a reserva inteira, débito incluído.
+            payoutRepository.flush();
+        } catch (DataIntegrityViolationException e) {
+            if (isActiveWithdrawalViolation(e)) {
+                log.warn("Saque recusado: merchant {} já tem um saque em andamento (FIN-04).", merchantId);
+                throw new DomainException("Existe um saque em andamento.", ACTIVE_WITHDRAWAL);
+            }
+            throw e;
+        }
         payout.setExternalReference(endToEndId);
 
         ledgerRepository.saveEntry(account, amount, EntryType.DEBIT, "Saque PIX - ID: " + payout.getId(),
@@ -121,5 +137,14 @@ public class WithdrawalLedgerService {
                 payoutRepository.save(payout);
             }
         });
+    }
+
+    private static boolean isActiveWithdrawalViolation(DataIntegrityViolationException e) {
+        for (Throwable c = e; c != null; c = c.getCause()) {
+            if (c.getMessage() != null && c.getMessage().contains(ACTIVE_WITHDRAWAL_INDEX)) {
+                return true;
+            }
+        }
+        return false;
     }
 }

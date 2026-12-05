@@ -47,6 +47,7 @@ import static org.mockito.Mockito.doThrow;
  * Saque contra Postgres real.
  * FIN-01: reserva (débito + saque + lançamento) é tudo-ou-nada.
  * FIN-02: estorno de saque é atômico no saldo e acontece uma única vez por saque.
+ * FIN-04: no máximo um saque em andamento por lojista, garantido pelo banco.
  */
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
@@ -89,7 +90,7 @@ class WithdrawMoneyUseCaseIntegrationTest {
         merchantId = UUID.randomUUID();
         accountId = UUID.randomUUID();
         jdbc.update("INSERT INTO core.merchant (id, document, legal_name, email, status, created_at) VALUES (?, ?, 'Lojista', 'l@t.com', 'ACTIVE', now())",
-                merchantId, String.valueOf(System.nanoTime()).substring(0, 14));
+                merchantId, String.format("%014d", java.util.concurrent.ThreadLocalRandom.current().nextLong(100_000_000_000_000L)));
         jdbc.update("INSERT INTO accounting.ledger_account (id, account_id, merchant_id, account_code, balance, active, version) VALUES (?, ?, ?, ?, 1000.00, true, 0)",
                 accountId, UUID.randomUUID(), merchantId, "ACC-" + merchantId.toString().substring(0, 8));
     }
@@ -115,7 +116,7 @@ class WithdrawMoneyUseCaseIntegrationTest {
         UUID merchantB = UUID.randomUUID();
         UUID accountB = UUID.randomUUID();
         jdbc.update("INSERT INTO core.merchant (id, document, legal_name, email, status, created_at) VALUES (?, ?, 'Lojista B', 'b@t.com', 'ACTIVE', now())",
-                merchantB, String.valueOf(System.nanoTime()).substring(1, 15));
+                merchantB, String.format("%014d", java.util.concurrent.ThreadLocalRandom.current().nextLong(100_000_000_000_000L)));
         jdbc.update("INSERT INTO accounting.ledger_account (id, account_id, merchant_id, account_code, balance, active, version) VALUES (?, ?, ?, ?, 5000.00, true, 0)",
                 accountB, UUID.randomUUID(), merchantB, "ACC-" + merchantB.toString().substring(0, 8));
         org.mockito.Mockito.when(paymentService.processPixPayout(any(), any(), any())).thenReturn(true);
@@ -144,11 +145,13 @@ class WithdrawMoneyUseCaseIntegrationTest {
 
     @Test
     void fin02_parallelReversalsForDifferentPayouts_endWithCorrectBalance() throws Exception {
-        // Given: 5 saques de R$ 100 já reservados (saldo 1000 -> 500) e recusados pelo banco
+        // Given: 5 saques de R$ 100 já reservados (saldo 1000 -> 500) e recusados pelo banco.
+        // Desde o FIN-04 só um saque fica PENDING por lojista; os outros usam o status legado PROCESSING
+        // (fora do índice) para testar estornos simultâneos na mesma conta.
         int n = 5;
         List<PayoutEntity> payouts = new ArrayList<>();
         for (int i = 0; i < n; i++) {
-            payouts.add(reservedPayout("100.00"));
+            payouts.add(reservedPayout("100.00", i == 0 ? "PENDING" : "PROCESSING"));
         }
         jdbc.update("UPDATE accounting.ledger_account SET balance = balance - 500.00 WHERE id = ?", accountId);
 
@@ -191,11 +194,59 @@ class WithdrawMoneyUseCaseIntegrationTest {
                 .isEqualTo("FAILED");
     }
 
+    /**
+     * FIN-04: dois saques simultâneos do mesmo lojista, com chaves de idempotência diferentes. A checagem do caso de
+     * uso roda antes da reserva e fora de transação, então as duas requisições passam por ela (simulado aqui: a
+     * checagem devolve "nenhum saque em andamento" para as duas). Só o banco pode barrar o segundo.
+     */
+    @Test
+    void fin04_twoSimultaneousWithdrawals_onlyOneIsCreated() throws Exception {
+        org.mockito.Mockito.doReturn(false).when(payoutRepository).existsByMerchantIdAndStatusIn(any(), any());
+        CountDownLatch bothReserving = new CountDownLatch(1);
+        org.mockito.Mockito.when(paymentService.processPixPayout(any(), any(), any())).thenAnswer(inv -> {
+            bothReserving.await(5, TimeUnit.SECONDS); // o primeiro saque fica em andamento enquanto o segundo tenta
+            return true;
+        });
+
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        CountDownLatch start = new CountDownLatch(1);
+        List<Future<?>> results = new ArrayList<>();
+        for (String key : List.of("idem-fin04-a", "idem-fin04-b")) {
+            results.add(pool.submit(() -> {
+                start.await();
+                useCase.execute(merchantId, new WithdrawRequest(new BigDecimal("300.00"), "chave@pix"), key);
+                return null;
+            }));
+        }
+        start.countDown();
+        List<Throwable> errors = new ArrayList<>();
+        for (Future<?> r : results) {
+            try {
+                r.get(30, TimeUnit.SECONDS);
+            } catch (java.util.concurrent.ExecutionException e) {
+                errors.add(e.getCause());
+                bothReserving.countDown();
+            }
+        }
+        pool.shutdown();
+
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM accounting.payout WHERE merchant_id = ?", Integer.class, merchantId))
+                .as("um saque só").isEqualTo(1);
+        assertThat(balance()).as("um débito só").isEqualByComparingTo("700.00");
+        assertThat(errors).hasSize(1);
+        assertThat(errors.get(0)).isInstanceOf(orionpay.merchant.domain.excepion.DomainException.class)
+                .extracting("code").isEqualTo("ACTIVE_WITHDRAWAL");
+    }
+
     /** Saque PENDING já reservado (como o reserveFunds deixa), sem passar pelo caso de uso. */
     private PayoutEntity reservedPayout(String amount) {
+        return reservedPayout(amount, "PENDING");
+    }
+
+    private PayoutEntity reservedPayout(String amount, String status) {
         UUID id = UUID.randomUUID();
-        jdbc.update("INSERT INTO accounting.payout (id, amount, created_at, merchant_id, pix_key, status) VALUES (?, ?, now(), ?, 'chave@pix', 'PENDING')",
-                id, new BigDecimal(amount), merchantId);
+        jdbc.update("INSERT INTO accounting.payout (id, amount, created_at, merchant_id, pix_key, status) VALUES (?, ?, now(), ?, 'chave@pix', ?)",
+                id, new BigDecimal(amount), merchantId, status);
         PayoutEntity payout = new PayoutEntity();
         payout.setId(id);
         payout.setMerchantId(merchantId);
