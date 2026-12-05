@@ -58,7 +58,7 @@ class TransactionIntegrityMigrationTest {
         merchantId = UUID.randomUUID();
         terminalId = UUID.randomUUID();
         jdbc.update("INSERT INTO core.merchant (id, document, legal_name, email, status, created_at) VALUES (?, ?, 'Lojista', 'l@t.com', 'ACTIVE', now())",
-                merchantId, String.valueOf(System.nanoTime()).substring(0, 14));
+                merchantId, String.format("%014d", java.util.concurrent.ThreadLocalRandom.current().nextLong(100_000_000_000_000L)));
         jdbc.update("INSERT INTO core.terminal (id, created_at, model, serial_number, status, merchant_id) VALUES (?, now(), 'POS', ?, 'ACTIVE', ?)",
                 terminalId, "SN-" + terminalId.toString().substring(0, 8), merchantId);
     }
