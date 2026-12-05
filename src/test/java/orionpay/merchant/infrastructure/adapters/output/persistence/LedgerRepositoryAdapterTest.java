@@ -76,7 +76,7 @@ class LedgerRepositoryAdapterTest {
     void setUp() {
         UUID merchantId = UUID.randomUUID();
         jdbcTemplate.update("INSERT INTO core.merchant (id, document, legal_name, email, status, created_at) VALUES (?, ?, 'Lojista Teste', 'l@t.com', 'ACTIVE', now())",
-                merchantId, String.valueOf(System.nanoTime()).substring(0, 14));
+                merchantId, String.format("%014d", java.util.concurrent.ThreadLocalRandom.current().nextLong(100_000_000_000_000L)));
         account = LedgerAccount.create(UUID.randomUUID(), merchantId, "ACC-" + merchantId.toString().substring(0, 8), BigDecimal.ZERO);
         adapter.saveAccount(account);
         account = adapter.findByMerchantId(merchantId).orElseThrow();

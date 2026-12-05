@@ -84,12 +84,12 @@ Regra geral: o `merchantId` vem **sempre do token JWT** (`SecurityContextService
   - [x] Falha de comunicação com o switch → também fica gravada.
   - Implementação: `TransactionDeclinedException` (não desfaz a transação; as demais `DomainException` desfazem) e Spring `@Transactional`. Migração: `database/migration_fin03_refusal_reason.sql`.
 
-### FIN-04 · Corrida na checagem de saque em andamento · P1 · P
+### FIN-04 · Corrida na checagem de saque em andamento · P1 · P ✅
 - **Problema:** `checkActiveWithdrawals` roda antes do lock e fora de transação. Duas requisições com chaves de idempotência diferentes passam as duas.
 - **O que fazer:** criar um índice único parcial no banco, por exemplo `CREATE UNIQUE INDEX ux_payout_active ON payout(merchant_id) WHERE status IN ('PENDING','WAITING_BANK_CONFIRMATION')`, e traduzir a violação para `ACTIVE_WITHDRAWAL`. Ou usar `SELECT … FOR UPDATE` na `ledger_account` dentro do `reserveFunds`.
 - **Critérios de aceite:**
-  - [ ] Teste concorrente: 2 saques simultâneos do mesmo lojista → só 1 é criado.
-  - [ ] O script de migração foi adicionado em `database/`.
+  - [x] Teste concorrente: 2 saques simultâneos do mesmo lojista → só 1 é criado, um débito só, o outro recebe `ACTIVE_WITHDRAWAL` (`WithdrawMoneyUseCaseIntegrationTest.fin04_twoSimultaneousWithdrawals_onlyOneIsCreated`; antes: 2 saques).
+  - [x] Migração: `db/migration/V8__saque_ativo_unico.sql` (índice `ux_payout_active_per_merchant`; Flyway, DB-03). O `WithdrawalLedgerService.reserve` grava o saque na hora (`flush`) e traduz a violação; a reserva inteira é desfeita e a chave de idempotência é liberada.
 
 ### FIN-05 · Chave de idempotência presa após timeout do PIX · P1 · P
 - **Problema:** no caminho `WAITING_BANK_CONFIRMATION` a chave fica em `PROCESSING` por 24h, e o retry do cliente recebe "já está sendo processada".

@@ -59,7 +59,7 @@ class DoubleEntryMigrationTest {
         UUID merchantId = UUID.randomUUID();
         merchantAccount = UUID.randomUUID();
         jdbc.update("INSERT INTO core.merchant (id, document, legal_name, email, status, created_at) VALUES (?, ?, 'Lojista', 'l@t.com', 'ACTIVE', now())",
-                merchantId, String.valueOf(System.nanoTime()).substring(0, 14));
+                merchantId, String.format("%014d", java.util.concurrent.ThreadLocalRandom.current().nextLong(100_000_000_000_000L)));
         jdbc.update("INSERT INTO accounting.ledger_account (id, account_code, balance, account_id, merchant_id, version, kind) VALUES (?, ?, 0, ?, ?, 0, 'MERCHANT')",
                 merchantAccount, "ACC-" + merchantAccount, UUID.randomUUID(), merchantId);
         houseSettlement = jdbc.queryForObject("SELECT id FROM accounting.ledger_account WHERE account_code = 'HOUSE_SETTLEMENT'", UUID.class);

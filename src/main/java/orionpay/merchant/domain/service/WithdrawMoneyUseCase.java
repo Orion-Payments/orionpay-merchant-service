@@ -68,7 +68,12 @@ public class WithdrawMoneyUseCase {
                 throw new DomainException("O banco recusou o pagamento.", "PAYOUT_REJECTED");
             }
         } catch (DomainException e) {
-            idempotencyService.saveError(idempotencyKey, e.getMessage());
+            if (WithdrawalLedgerService.ACTIVE_WITHDRAWAL.equals(e.getCode())) {
+                // FIN-04: nada foi reservado; a mesma chave pode ser usada de novo quando o saque em andamento acabar
+                idempotencyService.releaseLock(idempotencyKey);
+            } else {
+                idempotencyService.saveError(idempotencyKey, e.getMessage());
+            }
             throw e;
         } catch (Exception e) {
             log.error("Erro no saque do merchant {}: {}", merchantId, e.getMessage());
@@ -111,11 +116,15 @@ public class WithdrawMoneyUseCase {
         throw new DomainException("Falha no saque: " + e.getMessage(), "PAYOUT_ERROR");
     }
 
+    /**
+     * Falha rápida, sem pegar a chave de idempotência. Não basta sozinha (roda fora de transação: duas requisições
+     * simultâneas passam); quem garante é o índice único da V8, traduzido no {@link WithdrawalLedgerService#reserve}.
+     */
     private void checkActiveWithdrawals(UUID merchantId) {
         boolean hasPending = payoutRepository.existsByMerchantIdAndStatusIn(merchantId,
                 List.of(PayoutEntity.PayoutStatus.PENDING, PayoutEntity.PayoutStatus.WAITING_BANK_CONFIRMATION));
         if (hasPending) {
-            throw new DomainException("Existe um saque em andamento.", "ACTIVE_WITHDRAWAL");
+            throw new DomainException("Existe um saque em andamento.", WithdrawalLedgerService.ACTIVE_WITHDRAWAL);
         }
     }
 }

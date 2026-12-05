@@ -73,7 +73,7 @@ class PrepaymentUseCaseIntegrationTest {
         merchantId = UUID.randomUUID();
         accountId = UUID.randomUUID();
         jdbc.update("INSERT INTO core.merchant (id, document, legal_name, email, status, created_at) VALUES (?, ?, 'Lojista', 'l@t.com', 'ACTIVE', now())",
-                merchantId, String.valueOf(System.nanoTime()).substring(0, 14));
+                merchantId, String.format("%014d", java.util.concurrent.ThreadLocalRandom.current().nextLong(100_000_000_000_000L)));
         jdbc.update("INSERT INTO accounting.ledger_account (id, account_id, merchant_id, account_code, balance, active, version) VALUES (?, ?, ?, ?, 0, true, 0)",
                 accountId, UUID.randomUUID(), merchantId, "ACC-" + merchantId.toString().substring(0, 8));
         jdbc.update("INSERT INTO ops.merchant_pricing (id, merchant_id, product_type, mdr_percentage, anticipation_fee) VALUES (?, ?, 'CREDIT_A_VISTA', 3.00, 2.50)",
