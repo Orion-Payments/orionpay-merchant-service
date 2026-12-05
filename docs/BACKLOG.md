@@ -193,10 +193,10 @@ Regra geral: o `merchantId` vem **sempre do token JWT** (`SecurityContextService
   - [x] Com JDK 27 o build mostra uma mensagem clara (enforcer, `requireJavaVersion [21,22)`) em vez do `EndPosTable`. Documentado no `AGENTS.md` (o README não tem seção de build).
   - [x] Com JDK 21, `./mvnw test` passa (173 testes).
 
-### BLD-02 · Testes de integração não são executados · P1 · P
+### BLD-02 · Testes de integração não são executados · P1 · P ✅
 - **O que fazer:** adicionar o `maven-failsafe-plugin` para os `*IT.java` (`SettlementResilienceIT` hoje é ignorado).
 - **Critérios de aceite:**
-  - [ ] `./mvnw verify` roda os ITs.
+  - [x] `./mvnw verify` roda os ITs (Failsafe; `SettlementResilienceIT`: 3 testes). Até o BLD-03, use `-Djacoco.skip=true`: a meta de 90% quebra o `verify` depois dos ITs.
 
 ### BLD-03 · Meta de cobertura irreal (90% exigido, 34% atual) · P2 · P
 - **O que fazer:** definir uma meta progressiva (ex.: 40% agora, com aumentos a cada sprint), ou aplicar a regra só ao pacote `domain`.

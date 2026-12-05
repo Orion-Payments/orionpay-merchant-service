@@ -20,7 +20,7 @@ Leia a regra que cobre a sua tarefa:
 - **JDK 21 obrigatório.** Com JDK mais novo (ex.: 27) o Lombok quebra no javac com `EndPosTable`; o `maven-enforcer-plugin` barra o build logo no início com uma mensagem clara (BLD-01). Defina `JAVA_HOME` para um JDK 21 antes do Maven.
 - Testes: `./mvnw test -Djacoco.skip=true`. O `jacoco-check` exige 90% e quebra o `verify` (BLD-03).
 - **Docker ativo**: os testes de repositório e de integração sobem Postgres/Redis/RabbitMQ via Testcontainers. Nunca H2 (queries nativas de Postgres).
-- `*IT.java` não roda no `./mvnw test` (BLD-02). Rode explicitamente: `./mvnw test -Dtest=SettlementResilienceIT -Dsurefire.failIfNoSpecifiedTests=false`.
+- `*IT.java` (contexto completo, mais lentos) roda no `./mvnw verify -Djacoco.skip=true` pelo Failsafe, depois dos testes do Surefire (BLD-02); o `./mvnw test` não roda. Um IT só: `./mvnw verify -Djacoco.skip=true -Dit.test=SettlementResilienceIT -Dtest=NenhumTeste -Dsurefire.failIfNoSpecifiedTests=false`.
 - O aviso "Surefire is going to kill self fork JVM" é conhecido (BLD-04) e não indica falha.
 
 ## Como entregar uma mudança
