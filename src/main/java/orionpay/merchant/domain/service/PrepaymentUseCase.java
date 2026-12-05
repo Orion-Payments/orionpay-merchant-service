@@ -10,6 +10,7 @@ import orionpay.merchant.domain.excepion.SettlementNotFoundException;
 import orionpay.merchant.domain.model.LedgerAccount;
 import orionpay.merchant.domain.model.PrepaymentSimulation;
 import orionpay.merchant.domain.model.enums.EntryType;
+import orionpay.merchant.domain.model.enums.HouseAccount;
 import orionpay.merchant.domain.model.enums.SettlementStatus;
 import orionpay.merchant.infrastructure.adapters.input.rest.dto.AnticipationRequest;
 import orionpay.merchant.infrastructure.adapters.output.persistence.entity.PricingEntity;
@@ -91,8 +92,14 @@ public class PrepaymentUseCase {
         account.applyEntry(netClient, EntryType.PREPAYMENT_CREDIT);
         ledgerRepository.saveEntry(account, netClient, EntryType.PREPAYMENT_CREDIT,
                 "Crédito de Antecipação - Parcela: " + settlementId + " - Lote: " + batchId, settlementId, LocalDateTime.now());
-        ledgerRepository.saveEntry(account, feeOrion, EntryType.PREPAYMENT_FEE,
-                "Custo de Antecipação - Parcela: " + settlementId + " - Lote: " + batchId, settlementId, LocalDateTime.now());
+        // DB-04: partida dobrada. Lojista C líquido; receita de taxa C; antecipação concedida D bruto (líquido + taxa).
+        // A taxa sai da conta do lojista (era só registro lá; FIN-08) e vai para a receita de taxas.
+        if (feeOrion.compareTo(BigDecimal.ZERO) > 0) {
+            ledgerRepository.saveHouseEntry(HouseAccount.FEE_REVENUE, feeOrion, EntryType.PREPAYMENT_FEE, 'C',
+                    "Custo de Antecipação - Parcela: " + settlementId + " - Lote: " + batchId, settlementId);
+        }
+        ledgerRepository.saveHouseEntry(HouseAccount.ANTICIPATION, netClient.add(feeOrion), EntryType.PREPAYMENT_CREDIT, 'D',
+                "Antecipação concedida - Parcela: " + settlementId + " - Lote: " + batchId, settlementId);
     }
 
     private void validateEligibility(SettlementEntryEntity entry, UUID merchantId) {

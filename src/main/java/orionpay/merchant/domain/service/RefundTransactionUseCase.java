@@ -11,6 +11,7 @@ import orionpay.merchant.domain.model.LedgerAccount;
 import orionpay.merchant.domain.model.Refund;
 import orionpay.merchant.domain.model.Transaction;
 import orionpay.merchant.domain.model.enums.EntryType;
+import orionpay.merchant.domain.model.enums.HouseAccount;
 import orionpay.merchant.domain.model.enums.TransactionStatus;
 import orionpay.merchant.infrastructure.adapters.input.rest.dto.RefundRequest;
 import orionpay.merchant.infrastructure.adapters.output.persistence.reposittory.LedgerRepository;
@@ -100,6 +101,8 @@ public class RefundTransactionUseCase {
         account.applyEntry(transaction.getAmount(), EntryType.REFUND_HOLD);
         ledgerRepository.saveAccount(account);
         ledgerRepository.saveEntry(account, transaction.getAmount(), EntryType.REFUND_HOLD, "Reserva p/ Estorno - Transação: " + transaction.getNsu(), transaction.getId(), LocalDateTime.now());
+        ledgerRepository.saveHouseEntry(HouseAccount.REFUND, transaction.getAmount(), EntryType.REFUND_HOLD, 'C', // DB-04
+                "Reserva p/ Estorno - Transação: " + transaction.getNsu(), transaction.getId());
     }
 
     @Transactional
@@ -108,6 +111,8 @@ public class RefundTransactionUseCase {
         transactionRepository.save(transaction);
         LedgerAccount account = ledgerRepository.findByMerchantId(transaction.getMerchant().getId()).get();
         ledgerRepository.saveEntry(account, transaction.getAmount(), EntryType.REFUND_DEBIT, "Estorno Confirmado: " + reason, transaction.getId(), LocalDateTime.now());
+        ledgerRepository.saveHouseEntry(HouseAccount.REFUND, transaction.getAmount(), EntryType.REFUND_DEBIT, 'C', // DB-04
+                "Estorno Confirmado: " + reason, transaction.getId());
         log.info("Estorno concluído com sucesso p/ transação {}", transaction.getId());
     }
 
@@ -117,6 +122,8 @@ public class RefundTransactionUseCase {
         account.applyEntry(transaction.getAmount(), EntryType.REFUND_REVERSAL);
         ledgerRepository.saveAccount(account);
         ledgerRepository.saveEntry(account, transaction.getAmount(), EntryType.REFUND_REVERSAL, "Reversão de Estorno (Falha na Adquirente): " + reason, transaction.getId(), LocalDateTime.now());
+        ledgerRepository.saveHouseEntry(HouseAccount.REFUND, transaction.getAmount(), EntryType.REFUND_REVERSAL, 'D', // DB-04
+                "Reversão de Estorno (Falha na Adquirente): " + reason, transaction.getId());
         log.warn("Estorno cancelado e saldo devolvido p/ transação {}", transaction.getId());
     }
 

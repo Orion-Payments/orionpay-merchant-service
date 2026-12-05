@@ -60,16 +60,7 @@ public class LedgerRepositoryAdapter implements LedgerRepository {
             UUID correlationId,
             LocalDateTime availableAt
     ) {
-        JournalEntity journal = jpaJournalRepository.findByReferenceId(correlationId)
-                .orElseGet(() -> {
-                    JournalEntity newJournal = new JournalEntity();
-                    newJournal.setId(UUID.randomUUID());
-                    newJournal.setCreatedAt(LocalDateTime.now());
-                    newJournal.setDescription("Transação: " + description);
-                    newJournal.setReferenceId(correlationId);
-                    newJournal.setReferenceType("TRANSACTION");
-                    return jpaJournalRepository.save(newJournal);
-                });
+        JournalEntity journal = journalFor(correlationId, description);
 
         LedgerEntryEntity entryEntity = new LedgerEntryEntity();
         entryEntity.setAmount(amount);
@@ -77,6 +68,7 @@ public class LedgerRepositoryAdapter implements LedgerRepository {
         entryEntity.setDescription(description);
         entryEntity.setCorrelationId(correlationId);
         entryEntity.setReferenceKey(referenceKey(type, correlationId));
+        entryEntity.setSide(String.valueOf(type.side())); // DB-04
         entryEntity.setCreatedAt(LocalDateTime.now());
         entryEntity.setAvailableAt(availableAt);
         entryEntity.setJournal(journal);
@@ -91,6 +83,44 @@ public class LedgerRepositoryAdapter implements LedgerRepository {
 
         log.info("Lançamento de {} registrado para a conta {} [Journal: {}] | Disponível em: {}",
                 type, account.getAccountNumber(), journal.getId(), availableAt);
+    }
+
+    /**
+     * DB-04: contrapartida do lançamento do lojista numa conta da casa, no mesmo journal.
+     * Ex.: saque = DEBIT ('D') no lojista e DEBIT com lado 'C' em HOUSE_PAYOUT.
+     */
+    @Override
+    public void saveHouseEntry(orionpay.merchant.domain.model.enums.HouseAccount house, BigDecimal amount, EntryType type,
+                               char side, String description, UUID correlationId) {
+        LedgerAccountEntity houseAccount = jpaLedgerAccountRepository.findByAccountCode(house.code())
+                .orElseThrow(() -> new DomainException("Conta da casa não encontrada: " + house.code() + " (migration V7)."));
+
+        LedgerEntryEntity entryEntity = new LedgerEntryEntity();
+        entryEntity.setAmount(amount);
+        entryEntity.setType(type);
+        entryEntity.setSide(String.valueOf(side));
+        entryEntity.setDescription(description);
+        entryEntity.setCorrelationId(correlationId);
+        entryEntity.setReferenceKey(referenceKey(type, correlationId) + ":" + house.code());
+        entryEntity.setCreatedAt(LocalDateTime.now());
+        entryEntity.setAvailableAt(LocalDateTime.now());
+        entryEntity.setJournal(journalFor(correlationId, description));
+        entryEntity.setLedgerAccount(houseAccount);
+        jpaLedgerEntryRepository.save(entryEntity);
+    }
+
+    /** Um journal por fato (correlationId): o lançamento do lojista e a contrapartida ficam no mesmo. */
+    private JournalEntity journalFor(UUID correlationId, String description) {
+        return jpaJournalRepository.findByReferenceId(correlationId)
+                .orElseGet(() -> {
+                    JournalEntity newJournal = new JournalEntity();
+                    newJournal.setId(UUID.randomUUID());
+                    newJournal.setCreatedAt(LocalDateTime.now());
+                    newJournal.setDescription("Transação: " + description);
+                    newJournal.setReferenceId(correlationId);
+                    newJournal.setReferenceType("TRANSACTION");
+                    return jpaJournalRepository.save(newJournal);
+                });
     }
 
     /**
