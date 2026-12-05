@@ -32,6 +32,9 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class WithdrawMoneyUseCase {
 
+    static final String PAYOUT_PENDING_MESSAGE = "Seu saque está sendo processado pelo banco.";
+    static final String PAYOUT_FAILED_MESSAGE = "O banco não concluiu o saque; o valor voltou para o seu saldo.";
+
     private final JpaPayoutRepository payoutRepository;
     private final PaymentServicePort paymentService;
     private final IdempotencyService idempotencyService;
@@ -43,12 +46,18 @@ public class WithdrawMoneyUseCase {
      */
     @CacheEvict(value = "dashboard_summary", key = "#merchantId")
     public void execute(UUID merchantId, WithdrawRequest request, String idempotencyKey) {
-        checkActiveWithdrawals(merchantId);
-
+        // A chave vem antes da checagem de saque em andamento: a repetição de um saque que deu timeout tem o
+        // próprio saque em andamento e precisa receber a mesma resposta (FIN-05), não ACTIVE_WITHDRAWAL.
         IdempotencyResult cachedResult = idempotencyService.checkAndLock(idempotencyKey);
         if (cachedResult != null) {
-            if ("SUCCESS".equals(cachedResult.getStatus())) return;
-            throw new IdempotencyException(cachedResult.getErrorMessage());
+            replay(merchantId, cachedResult, idempotencyKey);
+            return;
+        }
+        try {
+            checkActiveWithdrawals(merchantId);
+        } catch (DomainException e) {
+            idempotencyService.releaseLock(idempotencyKey);
+            throw e;
         }
 
         PayoutEntity payout = null;
@@ -81,6 +90,34 @@ public class WithdrawMoneyUseCase {
         }
     }
 
+    /**
+     * Resposta para uma chave já usada.
+     * - SUCCESS: saque feito.
+     * - PENDING_CONFIRMATION (timeout do PIX, FIN-05): confere o saque no banco. Ainda aguardando: o mesmo 202.
+     *   O payout resolveu (stuckWithdrawalJob, ADR 0002): devolve o resultado final e grava na chave.
+     * - ERROR: o mesmo erro.
+     */
+    private void replay(UUID merchantId, IdempotencyResult cached, String idempotencyKey) {
+        if ("SUCCESS".equals(cached.getStatus())) {
+            return;
+        }
+        if (IdempotencyService.PENDING_CONFIRMATION.equals(cached.getStatus())) {
+            PayoutEntity payout = payoutRepository.findById(UUID.fromString(String.valueOf(cached.getResponseBody())))
+                    .filter(p -> merchantId.equals(p.getMerchantId())) // chave de outro lojista não revela nada
+                    .orElseThrow(() -> new IdempotencyException("Chave de idempotência já utilizada."));
+            switch (payout.getStatus()) {
+                case COMPLETED -> idempotencyService.saveSuccess(idempotencyKey, "Saque realizado com sucesso");
+                case FAILED -> {
+                    idempotencyService.saveError(idempotencyKey, PAYOUT_FAILED_MESSAGE);
+                    throw new DomainException(PAYOUT_FAILED_MESSAGE, "PAYOUT_FAILED");
+                }
+                default -> throw new PayoutPendingException(PAYOUT_PENDING_MESSAGE);
+            }
+            return;
+        }
+        throw new IdempotencyException(cached.getErrorMessage());
+    }
+
     /** Banco confirmou o PIX. */
     public void confirmPayout(PayoutEntity payout, String idempotencyKey) {
         ledgerService.confirm(payout.getId());
@@ -105,7 +142,8 @@ public class WithdrawMoneyUseCase {
         if (isTimeout && payout != null) {
             log.error("TIMEOUT no PIX (saque {}): fica aguardando o banco; o payout resolve depois (ADR 0002).", payout.getId());
             ledgerService.markWaitingBankConfirmation(payout.getId());
-            throw new PayoutPendingException("Seu saque está sendo processado pelo banco.");
+            idempotencyService.savePendingConfirmation(idempotencyKey, payout.getId()); // FIN-05
+            throw new PayoutPendingException(PAYOUT_PENDING_MESSAGE);
         }
 
         if (payout != null) {

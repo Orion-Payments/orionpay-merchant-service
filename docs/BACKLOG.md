@@ -91,11 +91,11 @@ Regra geral: o `merchantId` vem **sempre do token JWT** (`SecurityContextService
   - [x] Teste concorrente: 2 saques simultâneos do mesmo lojista → só 1 é criado, um débito só, o outro recebe `ACTIVE_WITHDRAWAL` (`WithdrawMoneyUseCaseIntegrationTest.fin04_twoSimultaneousWithdrawals_onlyOneIsCreated`; antes: 2 saques).
   - [x] Migração: `db/migration/V8__saque_ativo_unico.sql` (índice `ux_payout_active_per_merchant`; Flyway, DB-03). O `WithdrawalLedgerService.reserve` grava o saque na hora (`flush`) e traduz a violação; a reserva inteira é desfeita e a chave de idempotência é liberada.
 
-### FIN-05 · Chave de idempotência presa após timeout do PIX · P1 · P
+### FIN-05 · Chave de idempotência presa após timeout do PIX · P1 · P ✅
 - **Problema:** no caminho `WAITING_BANK_CONFIRMATION` a chave fica em `PROCESSING` por 24h, e o retry do cliente recebe "já está sendo processada".
 - **O que fazer:** gravar um status `PENDING_CONFIRMATION` no Redis com a resposta 202, para que o retry receba o mesmo 202. Criar um job de reconciliação que consulta o banco/PSP e finaliza o payout com crédito ou confirmação.
 - **Critérios de aceite:**
-  - [ ] Retry com a mesma chave após timeout → 202 com o mesmo corpo.
+  - [x] Retry com a mesma chave após timeout → 202 com o mesmo corpo, sem novo PIX nem novo débito (`WithdrawRetryAfterTimeoutIntegrationTest`, Postgres e Redis reais, pelo controller; antes: 400 "Existe um saque em andamento"). A chave guarda o id do saque: quando o payout resolve, a repetição recebe 200 (confirmado) ou `PAYOUT_FAILED` (estornado). A chave passou a ser conferida antes da checagem de saque em andamento.
   - [x] O job de reconciliação tem teste: `stuckWithdrawalJob` no orionpay-merchant-payout (`ResolveStuckWithdrawalsIT`), dono único dos saques presos (ADR 0002).
 
 ### FIN-09 · Saque não grava o id do PIX no banco · P1 · P ✅
