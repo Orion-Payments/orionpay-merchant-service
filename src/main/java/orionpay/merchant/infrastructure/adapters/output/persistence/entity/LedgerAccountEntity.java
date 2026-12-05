@@ -22,7 +22,7 @@ public class LedgerAccountEntity {
     @Column(name = "account_id", nullable = false, unique = true)
     private UUID ledgerAccountId;
 
-    @Column(name = "merchant_id", nullable = false, unique = true)
+    @Column(name = "merchant_id", unique = true) // DB-04: nulo nas contas da casa (kind = 'HOUSE')
     private UUID merchantId;
 
     @Column(name = "account_code", nullable = false, unique = true)

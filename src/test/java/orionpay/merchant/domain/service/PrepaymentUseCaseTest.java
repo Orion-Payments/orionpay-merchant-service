@@ -27,6 +27,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.anyChar;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -82,7 +83,9 @@ class PrepaymentUseCaseTest {
         
         verify(settlementRepository).save(entry);
         verify(ledgerRepository).saveAccount(account);
-        verify(ledgerRepository, times(2)).saveEntry(any(), any(), any(), anyString(), any(), any());
+        // DB-04: só o crédito líquido vai na conta do lojista; taxa e antecipação concedida vão para contas da casa
+        verify(ledgerRepository, times(1)).saveEntry(any(), any(), any(), anyString(), any(), any());
+        verify(ledgerRepository, times(2)).saveHouseEntry(any(), any(), any(), anyChar(), anyString(), any());
     }
 
     @Test
@@ -142,7 +145,7 @@ class PrepaymentUseCaseTest {
 
         // Then: crédito e taxa referenciam a parcela; a chave única do banco impede antecipá-la de novo
         verify(ledgerRepository).saveEntry(eq(account), any(), eq(EntryType.PREPAYMENT_CREDIT), anyString(), eq(settlementId), any());
-        verify(ledgerRepository).saveEntry(eq(account), any(), eq(EntryType.PREPAYMENT_FEE), anyString(), eq(settlementId), any());
+        verify(ledgerRepository).saveHouseEntry(eq(orionpay.merchant.domain.model.enums.HouseAccount.FEE_REVENUE), any(), eq(EntryType.PREPAYMENT_FEE), eq('C'), anyString(), eq(settlementId));
     }
 
     @Test
@@ -163,7 +166,9 @@ class PrepaymentUseCaseTest {
         // Then
         assertThat(account.getBalance()).isEqualByComparingTo("975.00");
         verify(ledgerRepository).saveEntry(eq(account), eq(new BigDecimal("975.00")), eq(EntryType.PREPAYMENT_CREDIT), anyString(), eq(settlementId), any());
-        verify(ledgerRepository).saveEntry(eq(account), eq(new BigDecimal("25.00")), eq(EntryType.PREPAYMENT_FEE), anyString(), eq(settlementId), any());
+        // DB-04: taxa na receita (C) e antecipação concedida pelo bruto (D = 975 + 25): journal balanceado
+        verify(ledgerRepository).saveHouseEntry(eq(orionpay.merchant.domain.model.enums.HouseAccount.FEE_REVENUE), eq(new BigDecimal("25.00")), eq(EntryType.PREPAYMENT_FEE), eq('C'), anyString(), eq(settlementId));
+        verify(ledgerRepository).saveHouseEntry(eq(orionpay.merchant.domain.model.enums.HouseAccount.ANTICIPATION), eq(new BigDecimal("1000.00")), eq(EntryType.PREPAYMENT_CREDIT), eq('D'), anyString(), eq(settlementId));
     }
 
     @Test

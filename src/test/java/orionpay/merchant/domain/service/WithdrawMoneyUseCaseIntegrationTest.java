@@ -14,7 +14,6 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
-import org.springframework.test.context.jdbc.Sql;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.testcontainers.containers.PostgreSQLContainer;
@@ -54,11 +53,8 @@ import static org.mockito.Mockito.doThrow;
 @Testcontainers
 @Import({JpaConfig.class, WithdrawMoneyUseCase.class, LedgerRepositoryAdapter.class, PixEndToEndIdGenerator.class,
         WithdrawMoneyUseCaseIntegrationTest.Beans.class})
-@TestPropertySource(properties = {
-        "spring.jpa.hibernate.ddl-auto=create-drop",
-        "spring.jpa.properties.hibernate.hbm2ddl.create_namespaces=true"
-})
-@Sql(scripts = "classpath:db/migration/V2__ledger_reference_key.sql")
+// DB-04: schema real das migrations (Flyway), com as contas da casa e a trigger de journal balanceado
+@TestPropertySource(properties = {"spring.flyway.enabled=true", "spring.jpa.hibernate.ddl-auto=validate"})
 @Transactional(propagation = Propagation.NOT_SUPPORTED) // o caso de uso controla as próprias transações, como em produção
 class WithdrawMoneyUseCaseIntegrationTest {
 

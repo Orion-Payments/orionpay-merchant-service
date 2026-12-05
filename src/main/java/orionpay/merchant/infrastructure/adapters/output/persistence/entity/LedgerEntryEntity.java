@@ -49,4 +49,8 @@ public class LedgerEntryEntity {
      */
     @Column(name = "reference_key", length = 150)
     private String referenceKey;
+
+    /** DB-04: 'D' ou 'C'. Nulo só no histórico legado (antes da V7). */
+    @Column(name = "side", length = 1)
+    private String side;
 }

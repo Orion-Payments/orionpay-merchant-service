@@ -15,6 +15,9 @@ import java.util.UUID;
 public interface JpaLedgerAccountRepository extends JpaRepository<LedgerAccountEntity, UUID> {
     Optional<LedgerAccountEntity> findByMerchantId(UUID merchantId);
 
+    /** DB-04: contas da casa pelo código (HOUSE_SETTLEMENT, HOUSE_PAYOUT...). */
+    Optional<LedgerAccountEntity> findByAccountCode(String accountCode);
+
     // Query para buscar saldo de forma atômica se necessário
     @Query("SELECT l.balance FROM LedgerAccountEntity l WHERE l.merchantId = :merchantId")
     BigDecimal getBalance(@Param("merchantId") UUID merchantId);

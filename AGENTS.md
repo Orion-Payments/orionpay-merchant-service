@@ -10,7 +10,7 @@ Leia a regra que cobre a sua tarefa:
 
 - **Endpoint, caso de uso ou fluxo que move dinheiro** (autorização, saque, antecipação, liquidação, estorno, saldo, razão): [`.claude/skills/orionpay-specialist/SKILL.md`](.claude/skills/orionpay-specialist/SKILL.md).
 - **Qualquer teste** (criar, corrigir, provar um bug): [`.claude/skills/orionpay-tester/SKILL.md`](.claude/skills/orionpay-tester/SKILL.md).
-- **Decisão de modelo já tomada:** [`docs/adr/`](docs/adr/). A 0001 define que o saldo do lojista é só dinheiro liberado; a 0002, que dinheiro só sai pelo saque e que os saques presos por timeout são do orionpay-merchant-payout.
+- **Decisão de modelo já tomada:** [`docs/adr/`](docs/adr/). A 0001 define que o saldo do lojista é só dinheiro liberado; a 0002, que dinheiro só sai pelo saque e que os saques presos por timeout são do orionpay-merchant-payout; a 0003, que todo journal novo é partida dobrada (contrapartida numa conta da casa).
 - **O que falta fazer e o que já foi feito** (IDs `SEC-*`, `FIN-*`, `DB-*`, `ARQ-*`, `BLD-*`): [`docs/BACKLOG.md`](docs/BACKLOG.md). Cite o ID em commits e PRs.
 - **Banco de dados** (schema, consistência, riscos para produção): [`docs/AVALIACAO_BANCO_DADOS.md`](docs/AVALIACAO_BANCO_DADOS.md).
 - **API:** [`docs/ENDPOINTS.md`](docs/ENDPOINTS.md) e `docs/OrionPay_Postman_Collection.json`.
@@ -36,7 +36,7 @@ Leia a regra que cobre a sua tarefa:
 
 - **Flyway (DB-03):** os quatro schemas deste serviço (`core`, `ops`, `accounting`, `audit`) são controlados pelas migrations em `src/main/resources/db/migration` (histórico em `core.flyway_schema_history`). O Hibernate só valida (`ddl-auto: validate` em todos os profiles). Mudança de schema = **nova** migration `V<n>__descricao.sql` (nunca editar uma já aplicada). Bancos existentes entram sozinhos com `baseline-on-migrate`. `database/` guarda só seeds e scripts de consulta.
 - Ordem de deploy pendente:
-  1. Este serviço **junto** com o `orionpay.merchant.settlement` (o Flyway aplica V2 a V5 na subida: `reference_key`, `refusal_reason`, estorno do DB-01 e `payout_instruction` legada). Defina `PIX_ISPB` com o ISPB real: o padrão `00000000` é só para o ambiente local (FIN-09).
+  1. Este serviço **junto** com o `orionpay.merchant.settlement` e o `orionpay-merchant-payout` (V7, DB-04/ADR 0003: a partir dela todo journal precisa ser balanceado; settlement e payout já gravam a contrapartida nas versões novas). O Flyway aplica V2 a V7 na subida: `reference_key`, `refusal_reason`, estorno do DB-01 e `payout_instruction` legada). Defina `PIX_ISPB` com o ISPB real: o padrão `00000000` é só para o ambiente local (FIN-09).
   2. `orionpay-merchant-payout` (o `stuckWithdrawalJob` consulta o banco pelo id fim a fim que este serviço grava; ADR 0002).
   3. `orionpay-merchant-reconciliation` **junto ou depois** do payout: ela deixou de resolver saques presos, então antes do payout eles ficariam sem dono.
 - O switch (`orionpay-switch-adq`) precisa devolver `nsu_acquirer` e `authorization_code` no `AuthorizeResponse` (`src/main/proto/acquirer_switch.proto`) **antes** deste serviço subir: sem eles, toda venda aprovada é recusada aqui (DB-05).

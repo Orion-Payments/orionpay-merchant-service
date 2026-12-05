@@ -16,6 +16,13 @@ public interface LedgerRepository {
 
     void saveEntry(LedgerAccount account, BigDecimal amount, EntryType type, String description, UUID correlationId, LocalDateTime availableAt);
 
+    /**
+     * DB-04: contrapartida numa conta da casa, no MESMO journal do lançamento do lojista (journal por correlationId).
+     * {@code type} é o tipo do fato (o mesmo do lançamento do lojista, para rastrear); {@code side} é o lado na conta da casa.
+     * Chave: '&lt;TIPO&gt;:&lt;correlation_id&gt;:&lt;código da conta da casa&gt;'.
+     */
+    void saveHouseEntry(orionpay.merchant.domain.model.enums.HouseAccount house, BigDecimal amount, EntryType type, char side, String description, UUID correlationId);
+
     BigDecimal findAvailableBalance(UUID merchantId);
     BigDecimal findFutureReceivables(UUID merchantId);
     BigDecimal findRealAvailableBalance(UUID merchantId);

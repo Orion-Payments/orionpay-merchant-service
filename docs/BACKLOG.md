@@ -295,11 +295,11 @@ Detalhes e evidências de cada item em `docs/AVALIACAO_BANCO_DADOS.md`.
 - **Critérios de aceite:**
   - [x] Banco vazio + Flyway reproduz o schema; aplicação sobe com `ddl-auto: validate` (`FlywayMigrationTest`: V1 a V5 num Postgres vazio e as 19 entidades validadas). Banco existente: `baseline-on-migrate` (validado no banco local: V1 marcado, V2 a V5 sem alterar dados).
 
-### DB-04 · Contabilidade sem partidas dobradas · P0 · G
+### DB-04 · Contabilidade sem partidas dobradas · P0 · G ✅
 - **O que fazer:** journal com ≥ 2 lançamentos e débitos = créditos; `NOT NULL` e `CHECK` em `ledger_entry` (`type`, `amount > 0`, `account_id`).
 - **Critérios de aceite:**
-  - [ ] Teste: journal desbalanceado é rejeitado.
-  - [ ] Job de conciliação alerta journal desbalanceado.
+  - [x] Teste: journal desbalanceado é rejeitado no COMMIT pela trigger `trg_journal_balanced` (V7, `DoubleEntryMigrationTest`); antecipação e saque gravam journals balanceados no schema real (`PrepaymentUseCaseIntegrationTest`, `WithdrawMoneyUseCaseIntegrationTest`). ADR 0003.
+  - [x] Job de conciliação alerta journal desbalanceado (`JournalBalanceAuditJob`, a cada 10 min; teste com journal que contornou a trigger). Histórico anterior à V7 marcado como legado.
 
 ### DB-05 · `core.transaction` sem integridade · P0 · M ✅
 - **O que fazer:** `NOT NULL` nas colunas obrigatórias, `CHECK (amount > 0 AND net_amount <= amount)`, NSU real do gRPC e unicidade de NSU.

@@ -8,6 +8,7 @@ import orionpay.merchant.domain.excepion.DomainException;
 import orionpay.merchant.domain.excepion.InsufficientFundsException;
 import orionpay.merchant.domain.model.LedgerAccount;
 import orionpay.merchant.domain.model.enums.EntryType;
+import orionpay.merchant.domain.model.enums.HouseAccount;
 import orionpay.merchant.infrastructure.adapters.output.persistence.entity.PayoutEntity;
 import orionpay.merchant.infrastructure.adapters.output.persistence.reposittory.JpaPayoutRepository;
 import orionpay.merchant.infrastructure.adapters.output.persistence.reposittory.LedgerRepository;
@@ -58,6 +59,9 @@ public class WithdrawalLedgerService {
 
         ledgerRepository.saveEntry(account, amount, EntryType.DEBIT, "Saque PIX - ID: " + payout.getId(),
                 payout.getId(), LocalDateTime.now());
+        // DB-04: contrapartida (saques a pagar)
+        ledgerRepository.saveHouseEntry(HouseAccount.PAYOUT, amount, EntryType.DEBIT, 'C',
+                "Saque PIX a pagar - ID: " + payout.getId(), payout.getId());
         return payout;
     }
 
@@ -102,6 +106,9 @@ public class WithdrawalLedgerService {
                 .orElseThrow(() -> new DomainException("Conta contábil não encontrada para estornar o saque " + payoutId));
         ledgerRepository.saveEntry(account, payout.getAmount(), EntryType.CREDIT,
                 "Estorno de Saque (Falha) - Ref: " + payout.getId(), payout.getId(), LocalDateTime.now());
+        // DB-04: contrapartida (o saque a pagar deixa de existir)
+        ledgerRepository.saveHouseEntry(HouseAccount.PAYOUT, payout.getAmount(), EntryType.CREDIT, 'D',
+                "Estorno de Saque (Falha) - Ref: " + payout.getId(), payout.getId());
         return true;
     }
 

@@ -10,7 +10,6 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
-import org.springframework.test.context.jdbc.Sql;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.testcontainers.containers.PostgreSQLContainer;
@@ -44,11 +43,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Testcontainers
 @Import({JpaConfig.class, PrepaymentUseCase.class, LedgerRepositoryAdapter.class, LedgerMapperImpl.class})
-@TestPropertySource(properties = {
-        "spring.jpa.hibernate.ddl-auto=create-drop",
-        "spring.jpa.properties.hibernate.hbm2ddl.create_namespaces=true"
-})
-@Sql(scripts = "classpath:db/migration/V2__ledger_reference_key.sql")
+// DB-04: schema real das migrations (Flyway), com as contas da casa e a trigger de journal balanceado
+@TestPropertySource(properties = {"spring.flyway.enabled=true", "spring.jpa.hibernate.ddl-auto=validate"})
 @Transactional(propagation = Propagation.NOT_SUPPORTED) // cada chamada com a própria transação, como em produção
 class PrepaymentUseCaseIntegrationTest {
 
@@ -168,12 +164,18 @@ class PrepaymentUseCaseIntegrationTest {
 
     private UUID scheduledInstallment(String net, int daysAhead) {
         UUID id = UUID.randomUUID();
+        // Schema real: a parcela tem FK para a venda (fk_settlement_transaction)
+        UUID transactionId = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO core.transaction (id, merchant_id, amount, net_amount, product_type, status, created_at)
+                VALUES (?, ?, ?, ?, 'CREDIT_A_VISTA', 'APPROVED', now())""",
+                transactionId, merchantId, new BigDecimal(net), new BigDecimal(net));
         jdbc.update("""
                 INSERT INTO ops.settlement_entry (id, transaction_id, merchant_id, installment_number, total_installments,
                     amount, mdr_amount, net_amount, expected_settlement_date, status, is_anticipated, is_blocked,
                     created_at, updated_at, processed_at)
                 VALUES (?, ?, ?, 1, 1, ?, 0, ?, ?, 'SCHEDULED', false, false, now(), now(), now())""",
-                id, UUID.randomUUID(), merchantId, new BigDecimal(net), new BigDecimal(net),
+                id, transactionId, merchantId, new BigDecimal(net), new BigDecimal(net),
                 Timestamp.valueOf(LocalDate.now().plusDays(daysAhead).atStartOfDay()));
         return id;
     }

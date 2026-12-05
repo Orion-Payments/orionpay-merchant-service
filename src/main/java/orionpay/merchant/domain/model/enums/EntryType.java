@@ -24,4 +24,13 @@ public enum EntryType {
         this.description = description;
         this.multiplier = multiplier;
     }
+
+    /**
+     * DB-04: lado do lançamento na partida dobrada ('C' crédito, 'D' débito). Do ponto de vista da conta onde o
+     * lançamento é feito: o que soma no saldo do lojista é crédito. PREPAYMENT_FEE é crédito na receita de taxas.
+     */
+    public char side() {
+        if (this == PREPAYMENT_FEE) return 'C';
+        return getMultiplier() > 0 ? 'C' : 'D';
+    }
 }
