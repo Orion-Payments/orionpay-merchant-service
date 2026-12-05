@@ -187,11 +187,11 @@ Regra geral: o `merchantId` vem **sempre do token JWT** (`SecurityContextService
 
 ## Épico 5: Build, testes e CI
 
-### BLD-01 · Não compila com o JDK 27 · P1 · P
+### BLD-01 · Não compila com o JDK 27 · P1 · P ✅
 - **O que fazer:** fixar o JDK 21 (via `maven-toolchains-plugin` ou `maven-enforcer-plugin` com `requireJavaVersion [21,22)`) e documentar isso no README. Opcionalmente, atualizar o Lombok para uma versão compatível com JDK 27.
 - **Critérios de aceite:**
-  - [ ] Com JDK 27 o build mostra uma mensagem clara (enforcer) em vez do `EndPosTable`.
-  - [ ] Com JDK 21, `./mvnw test` passa.
+  - [x] Com JDK 27 o build mostra uma mensagem clara (enforcer, `requireJavaVersion [21,22)`) em vez do `EndPosTable`. Documentado no `AGENTS.md` (o README não tem seção de build).
+  - [x] Com JDK 21, `./mvnw test` passa (173 testes).
 
 ### BLD-02 · Testes de integração não são executados · P1 · P
 - **O que fazer:** adicionar o `maven-failsafe-plugin` para os `*IT.java` (`SettlementResilienceIT` hoje é ignorado).

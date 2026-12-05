@@ -274,6 +274,27 @@
                     </annotationProcessorPaths>
                 </configuration>
             </plugin>
+            <!-- BLD-01: só JDK 21. Com JDK mais novo o Lombok quebra no javac com um erro obscuro (EndPosTable). -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-enforcer-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>enforce-jdk-21</id>
+                        <goals>
+                            <goal>enforce</goal>
+                        </goals>
+                        <configuration>
+                            <rules>
+                                <requireJavaVersion>
+                                    <version>[21,22)</version>
+                                    <message>Este projeto compila só com JDK 21 (o Lombok quebra com JDK mais novo: erro EndPosTable). Defina JAVA_HOME para um JDK 21 antes do Maven. Ver AGENTS.md, "Build e testes".</message>
+                                </requireJavaVersion>
+                            </rules>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
             <plugin>
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-maven-plugin</artifactId>
