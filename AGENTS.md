@@ -11,9 +11,10 @@ Leia a regra que cobre a sua tarefa:
 - **Endpoint, caso de uso ou fluxo que move dinheiro** (autorização, saque, antecipação, liquidação, estorno, saldo, razão): [`.claude/skills/orionpay-specialist/SKILL.md`](.claude/skills/orionpay-specialist/SKILL.md).
 - **Qualquer teste** (criar, corrigir, provar um bug): [`.claude/skills/orionpay-tester/SKILL.md`](.claude/skills/orionpay-tester/SKILL.md).
 - **Decisão de modelo já tomada:** [`docs/adr/`](docs/adr/). A 0001 define que o saldo do lojista é só dinheiro liberado; a 0002, que dinheiro só sai pelo saque e que os saques presos por timeout são do orionpay-merchant-payout; a 0003, que todo journal novo é partida dobrada (contrapartida numa conta da casa); a 0004, que a parcela só é liberada depois que a bandeira liquida a venda e a conciliação casa (RRN + código de autorização).
-- **O que falta fazer e o que já foi feito** (IDs `SEC-*`, `FIN-*`, `DB-*`, `ARQ-*`, `BLD-*`): [`docs/BACKLOG.md`](docs/BACKLOG.md). Cite o ID em commits e PRs.
+- **O que falta fazer e o que já foi feito** (IDs `SEC-*`, `FIN-*`, `DB-*`, `ARQ-*`, `BLD-*`, `SIM-*`): [`docs/BACKLOG.md`](docs/BACKLOG.md). Cite o ID em commits e PRs.
 - **Banco de dados** (schema, consistência, riscos para produção): [`docs/AVALIACAO_BANCO_DADOS.md`](docs/AVALIACAO_BANCO_DADOS.md).
 - **API:** [`docs/ENDPOINTS.md`](docs/ENDPOINTS.md) e `docs/OrionPay_Postman_Collection.json`.
+- **Fluxo com a bandeira:** a OrionPay não se conecta à Visa real nesta fase; tudo é testado contra o simulador `gateway-visa`. O que ele reproduz com fidelidade está na matriz `gateway-visa/docs/FIDELIDADE_VISANET.md`; as lacunas são os itens `SIM-*` do backlog. Ao mexer em autorização, estorno, compensação ou liquidação, mude o simulador e a OrionPay juntos e atualize a matriz.
 
 ## Build e testes
 
