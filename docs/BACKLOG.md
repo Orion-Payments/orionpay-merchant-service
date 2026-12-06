@@ -149,31 +149,31 @@ Levantamento de 05/12/2026: a venda ia até a agenda e o saque, mas o lado da ba
   - [x] Teste com Postgres real: venda aprovada grava o RRN devolvido pelo switch (`AuthorizeTransactionUseCaseIntegrationTest`). Migration `V9__transaction_rrn.sql`, com índice por RRN + código de autorização.
   - [x] Venda aprovada sem RRN continua sendo gravada (RRN é opcional na autorização; só a conciliação depende dele).
 
-### FIN-13 · Parcela liberada sem a bandeira ter pago · P0 · M
+### FIN-13 · Parcela liberada sem a bandeira ter pago · P0 · M ✅
 - **Problema:** o settlement-service credita a parcela quando a data prevista chega, sem saber se a Visa liquidou a venda. Venda não liquidada seria paga com dinheiro da casa.
 - **O que fazer:** o job só paga parcela de venda com liquidação `MATCHED` em `visa_interchange.visa_settlement_master` (ADR 0004), com o interruptor `app.settlement.require-brand-settlement`.
 - **Critérios de aceite:**
-  - [ ] Teste com Postgres real: parcela vencida sem liquidação fica `SCHEDULED`; com `MATCHED`, é paga; com `DISPUTED` ou `UNMATCHED_VISA`, fica `SCHEDULED`.
-  - [ ] Com o interruptor desligado, paga só pela data (comportamento anterior).
+  - [x] Teste com Postgres real: parcela vencida sem liquidação fica `SCHEDULED`; com `MATCHED`, é paga; com `DISPUTED` ou `UNMATCHED_VISA`, fica `SCHEDULED` (`SettlementJobIntegrationTest`, orionpay-merchant-settlement #5).
+  - [x] Com o interruptor desligado, paga só pela data (`SettlementJobWithoutBrandGateTest`).
 
-### FIN-14 · Dois geradores de compensação e venda alterada por outro serviço · P1 · M
+### FIN-14 · Dois geradores de compensação e venda alterada por outro serviço · P1 · M ✅
 - **Problema:** o interchange tem dois jobs de compensação. Um lê `switch.transactions` e roda na subida; o outro lê `core.transaction` e grava `status = 'SETTLEMENT_SENT'` na venda do merchant-service. Nenhum leva o RRN.
 - **O que fazer:** um gerador só, lendo `core.transaction`, com RRN e código de autorização no arquivo, registrando o envio em `visa_interchange.visa_clearing_presentation`, sem tocar a venda, agendado no corte do dia.
 - **Critérios de aceite:**
-  - [ ] Teste: venda aprovada entra no arquivo uma vez; rodar de novo não a reenvia; venda estornada não entra; o status da venda não muda.
+  - [x] Teste: venda aprovada entra no arquivo uma vez; rodar de novo não a reenvia; venda estornada não entra; o status da venda não muda (`CompensacaoJobTest`, orionpay-interchange-visa #2).
 
-### FIN-15 · Conciliação com a bandeira era um stub · P0 · M
+### FIN-15 · Conciliação com a bandeira era um stub · P0 · M ✅
 - **Problema:** o `InternalTransactionAdapter` do interchange não consultava o banco e devolvia uma transação inventada (R$ 150,00). O job de liquidação também não lia RRN nem código de autorização, não registrava o arquivo e não gravava o `reconciliation_status`.
 - **O que fazer:** ler o TC50 com RRN e código de autorização, casar com `core.transaction` e gravar `MATCHED`/`DISPUTED`/`UNMATCHED_VISA` e o id da venda.
 - **Critérios de aceite:**
-  - [ ] Teste com Postgres real: liquidação com RRN e valor iguais → `MATCHED` com o id da venda; valor diferente → `DISPUTED`; RRN desconhecido → `UNMATCHED_VISA`.
-  - [ ] O mesmo arquivo processado duas vezes não duplica a liquidação.
+  - [x] Teste com Postgres real: liquidação com RRN e valor iguais → `MATCHED` com o id da venda; valor diferente → `DISPUTED`; RRN desconhecido → `UNMATCHED_VISA` (`LiquidacaoJobTest`, orionpay-interchange-visa #3).
+  - [x] O mesmo arquivo processado duas vezes não duplica a liquidação; trailer que não confere não concilia nada.
 
-### FIN-16 · Ninguém faz o papel da Visa na compensação · P1 · M
+### FIN-16 · Ninguém faz o papel da Visa na compensação · P1 · M ✅
 - **Problema:** o `gateway-visa` simula só a autorização. Nenhum componente lê o arquivo de compensação e devolve a liquidação.
 - **O que fazer:** simulador Base II no `gateway-visa` que lê o arquivo de compensação e escreve o TC50 na entrada do interchange, com divergências injetáveis.
 - **Critérios de aceite:**
-  - [ ] Teste: arquivo com N vendas gera TC50 com N liquidações, totais no trailer e intercâmbio calculado; divergências injetadas aparecem no TC50.
+  - [x] Teste: arquivo com N vendas gera TC50 com N liquidações, totais no trailer e intercâmbio calculado; divergências injetadas aparecem no TC50 (`tools/base2`, gateway-visa #5).
 
 ### FIN-17 · Estorno não chega à rede · P2 · G
 - **Problema:** o `/refund` só altera o banco do merchant-service; o proto do switch só tem `AuthorizeTransaction`. O switch manda `0420` quando a rede cai, mas o `gateway-visa` só aceita `0400` e responde `06`.
@@ -182,10 +182,10 @@ Levantamento de 05/12/2026: a venda ia até a agenda e o saque, mas o lado da ba
 ### FIN-18 · Sem fluxo de chargeback · P2 · G
 - **Problema:** `core.chargeback` e as tabelas `visa_dispute_*` existem, mas nenhum fluxo as usa.
 
-### FIN-19 · Teste ponta a ponta do ciclo com a bandeira · P1 · M
+### FIN-19 · Teste ponta a ponta do ciclo com a bandeira · P1 · M ✅
 - **O que fazer:** roteiro versionado (`tools/e2e`) que vende por vários lojistas e terminais, roda compensação, liquidação, conciliação, liberação e saque, e confere cada venda em todas as camadas.
 - **Critérios de aceite:**
-  - [ ] Relatório com uma linha por venda e o estado em cada camada; rodada com divergência que não libera dinheiro.
+  - [x] Relatório com uma linha por venda e o estado em cada camada; rodada com divergência que não libera dinheiro (`tools/e2e/ciclo_bandeira.py`; rodada de 05/12/2026: 3 lojistas × 2 terminais, 24 vendas, 15/15 checagens).
 
 ---
 
