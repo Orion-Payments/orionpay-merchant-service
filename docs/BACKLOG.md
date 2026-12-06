@@ -138,6 +138,55 @@ Regra geral: o `merchantId` vem **sempre do token JWT** (`SecurityContextService
   - [x] `PREPAYMENT_FEE` fora das duas somas, com comentário no `EntryType`.
   - [x] Teste com Postgres real: depois de antecipar, a conta, a soma do estorno e o dashboard mostram o mesmo saldo (`PrepaymentUseCaseIntegrationTest`).
 
+### Ciclo com a bandeira (ADR 0004)
+
+Levantamento de 05/12/2026: a venda ia até a agenda e o saque, mas o lado da bandeira não fechava. O arquivo de compensação ficava parado, nenhum arquivo de liquidação voltava, a conciliação era um stub e o dinheiro era liberado só pela data da parcela.
+
+### FIN-12 · Venda sem o RRN da bandeira · P1 · P
+- **Problema:** o switch devolve o RRN (DE 37) no `nsu_brand` do `AuthorizeResponse` e o `AcquiringSwitchGrpcAdapter` o lê, mas `core.transaction` não tem a coluna e o valor se perde. Sem RRN a liquidação da Visa não casa com a venda.
+- **O que fazer:** migration com `core.transaction.rrn` e gravar o `nsuBrand` na aprovação.
+- **Critérios de aceite:**
+  - [ ] Teste com Postgres real: venda aprovada grava o RRN devolvido pelo switch.
+  - [ ] Venda aprovada sem RRN continua sendo gravada (RRN é opcional na autorização; só a conciliação depende dele).
+
+### FIN-13 · Parcela liberada sem a bandeira ter pago · P0 · M
+- **Problema:** o settlement-service credita a parcela quando a data prevista chega, sem saber se a Visa liquidou a venda. Venda não liquidada seria paga com dinheiro da casa.
+- **O que fazer:** o job só paga parcela de venda com liquidação `MATCHED` em `visa_interchange.visa_settlement_master` (ADR 0004), com o interruptor `app.settlement.require-brand-settlement`.
+- **Critérios de aceite:**
+  - [ ] Teste com Postgres real: parcela vencida sem liquidação fica `SCHEDULED`; com `MATCHED`, é paga; com `DISPUTED` ou `UNMATCHED_VISA`, fica `SCHEDULED`.
+  - [ ] Com o interruptor desligado, paga só pela data (comportamento anterior).
+
+### FIN-14 · Dois geradores de compensação e venda alterada por outro serviço · P1 · M
+- **Problema:** o interchange tem dois jobs de compensação. Um lê `switch.transactions` e roda na subida; o outro lê `core.transaction` e grava `status = 'SETTLEMENT_SENT'` na venda do merchant-service. Nenhum leva o RRN.
+- **O que fazer:** um gerador só, lendo `core.transaction`, com RRN e código de autorização no arquivo, registrando o envio em `visa_interchange.visa_clearing_presentation`, sem tocar a venda, agendado no corte do dia.
+- **Critérios de aceite:**
+  - [ ] Teste: venda aprovada entra no arquivo uma vez; rodar de novo não a reenvia; venda estornada não entra; o status da venda não muda.
+
+### FIN-15 · Conciliação com a bandeira era um stub · P0 · M
+- **Problema:** o `InternalTransactionAdapter` do interchange não consultava o banco e devolvia uma transação inventada (R$ 150,00). O job de liquidação também não lia RRN nem código de autorização, não registrava o arquivo e não gravava o `reconciliation_status`.
+- **O que fazer:** ler o TC50 com RRN e código de autorização, casar com `core.transaction` e gravar `MATCHED`/`DISPUTED`/`UNMATCHED_VISA` e o id da venda.
+- **Critérios de aceite:**
+  - [ ] Teste com Postgres real: liquidação com RRN e valor iguais → `MATCHED` com o id da venda; valor diferente → `DISPUTED`; RRN desconhecido → `UNMATCHED_VISA`.
+  - [ ] O mesmo arquivo processado duas vezes não duplica a liquidação.
+
+### FIN-16 · Ninguém faz o papel da Visa na compensação · P1 · M
+- **Problema:** o `gateway-visa` simula só a autorização. Nenhum componente lê o arquivo de compensação e devolve a liquidação.
+- **O que fazer:** simulador Base II no `gateway-visa` que lê o arquivo de compensação e escreve o TC50 na entrada do interchange, com divergências injetáveis.
+- **Critérios de aceite:**
+  - [ ] Teste: arquivo com N vendas gera TC50 com N liquidações, totais no trailer e intercâmbio calculado; divergências injetadas aparecem no TC50.
+
+### FIN-17 · Estorno não chega à rede · P2 · G
+- **Problema:** o `/refund` só altera o banco do merchant-service; o proto do switch só tem `AuthorizeTransaction`. O switch manda `0420` quando a rede cai, mas o `gateway-visa` só aceita `0400` e responde `06`.
+- **O que fazer:** RPC de estorno no switch (ISO `0400`), chamada pelo `RefundTransactionUseCase`; `gateway-visa` aceitando `0420`.
+
+### FIN-18 · Sem fluxo de chargeback · P2 · G
+- **Problema:** `core.chargeback` e as tabelas `visa_dispute_*` existem, mas nenhum fluxo as usa.
+
+### FIN-19 · Teste ponta a ponta do ciclo com a bandeira · P1 · M
+- **O que fazer:** roteiro versionado (`tools/e2e`) que vende por vários lojistas e terminais, roda compensação, liquidação, conciliação, liberação e saque, e confere cada venda em todas as camadas.
+- **Critérios de aceite:**
+  - [ ] Relatório com uma linha por venda e o estado em cada camada; rodada com divergência que não libera dinheiro.
+
 ---
 
 ## Épico 3: Dados sensíveis e segredos
