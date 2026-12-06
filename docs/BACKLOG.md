@@ -58,6 +58,14 @@ Regra geral: o `merchantId` vem **sempre do token JWT** (`SecurityContextService
   - [x] Requisição sem header funciona normalmente. E-mail validado com `@NotBlank` + `@Email`.
   - [x] Rate limit no envio de comprovante: 3 por transação e 10 por lojista, por hora (Redis), com resposta 429; se o Redis estiver fora, o envio passa com alerta (`ReceiptRateLimiter`, `ReceiptRateLimiterTest` com Redis real).
 
+### SEC-09 · Saque vai para a chave PIX que o cliente mandar · P0 · M
+- **Problema:** `WithdrawMoneyUseCase` usa `request.pixKey()`, informada no corpo da requisição, como destino do saque. A conta cadastrada do lojista (`ops.merchant_bank_account`, `BankAccountEntity`) não é consultada. Qualquer um com o login do lojista manda o saldo para qualquer chave. No teste ponta a ponta de 05/12/2026 o saque foi aceito com o e-mail do lojista como chave. Hoje o PIX é simulado (FIN-20), então o dinheiro não sai; com o PIX real, o risco é imediato.
+- **O que fazer:** o destino é sempre a conta ou chave PIX cadastrada e verificada do lojista (titularidade = CNPJ/CPF do lojista). Remover `pixKey` do `WithdrawRequest` (ou aceitar só para conferir com a cadastrada). Troca de conta de destino com fluxo próprio: confirmação fora do portal e carência antes do primeiro saque para a conta nova.
+- **Critérios de aceite:**
+  - [ ] Teste: saque com outra chave no corpo vai para a conta cadastrada (ou é recusado); a chave enviada nunca chega ao `PaymentServicePort`.
+  - [ ] Lojista sem conta cadastrada e verificada não saca (erro de negócio claro, sem débito no razão).
+  - [ ] O `accounting.payout` grava a conta de destino usada.
+
 ---
 
 ## Épico 2: Consistência financeira
@@ -186,6 +194,14 @@ Levantamento de 05/12/2026: a venda ia até a agenda e o saque, mas o lado da ba
 - **O que fazer:** roteiro versionado (`tools/e2e`) que vende por vários lojistas e terminais, roda compensação, liquidação, conciliação, liberação e saque, e confere cada venda em todas as camadas.
 - **Critérios de aceite:**
   - [x] Relatório com uma linha por venda e o estado em cada camada; rodada com divergência que não libera dinheiro (`tools/e2e/ciclo_bandeira.py`; rodada de 05/12/2026: 3 lojistas × 2 terminais, 24 vendas, 15/15 checagens).
+
+### FIN-20 · O saque não transfere dinheiro: o PIX é simulado · P1 · G
+- **Problema:** a única implementação do `PaymentServicePort` é o `MockPaymentServiceAdapter`, que só escreve no log e devolve sucesso. O saque debita o razão e marca o payout como concluído, mas nenhum dinheiro sai. A consulta de saque preso do orionpay-merchant-payout também é simulada (FIN-09). Não existe conta de liquidação da casa num banco: `HOUSE_PAYOUT` é só uma conta contábil.
+- **O que fazer:** integrar um banco ou PSP de PIX (envio com o id fim a fim que o saque já gera, consulta de status para o payout, webhook ou polling de confirmação e de devolução), com credenciais por variável de ambiente (SEC-07) e Resilience4j. Definir a conta de liquidação da casa de onde sai o dinheiro e conciliar o extrato dela com `HOUSE_PAYOUT`. Depende de contrato com o banco/PSP e do SEC-09 (destino fixo) antes de ligar em qualquer ambiente com dinheiro real.
+- **Critérios de aceite:**
+  - [ ] Adapter real do `PaymentServicePort` atrás de configuração; o mock só no profile `local`/testes.
+  - [ ] Payout consulta o status real pelo id fim a fim (timeout, devolução, falha).
+  - [ ] Conciliação diária do extrato da conta da casa com os saques do razão, com alerta de diferença.
 
 ---
 
@@ -425,3 +441,4 @@ Detalhes e evidências de cada item em `docs/AVALIACAO_BANCO_DADOS.md`.
 | **3: Robustez** | FIN-06, FIN-07, SEC-08, ARQ-04, ARQ-05, BLD-03 |
 | **Prioridade imediata (banco)** | DB-01, DB-02, depois DB-03, DB-04, DB-05, DB-06 |
 | **4: Saúde do código** | ARQ-01, ARQ-02, ARQ-03, ARQ-06, BLD-04 |
+| **Saque real (antes de dinheiro de verdade)** | SEC-09 (destino fixo), depois FIN-20 (PIX real) |
