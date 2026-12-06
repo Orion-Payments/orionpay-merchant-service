@@ -116,7 +116,8 @@ public class AuthorizeTransactionUseCase {
             }
 
             transaction.calculateNetValue(pricing.getMdrPercentage());
-            transaction.processApproval(authResult.getNsuAcquirer(), authResult.getAuthorizationCode());
+            // FIN-12: o RRN (nsu_brand do switch) é a chave da conciliação com a liquidação da bandeira (ADR 0004)
+            transaction.processApproval(authResult.getNsuAcquirer(), authResult.getAuthorizationCode(), authResult.getNsuBrand());
 
             transactionRepository.save(transaction);
             log.info("Transação autorizada e persistida com sucesso. ID: {} | NSU: {}", transaction.getId(), transaction.getNsu());

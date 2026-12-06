@@ -50,7 +50,7 @@ class FlywayMigrationTest {
         List<String> applied = jdbc.queryForList(
                 "SELECT version FROM core.flyway_schema_history WHERE success AND version IS NOT NULL ORDER BY installed_rank", String.class);
 
-        assertThat(applied).containsExactly("1", "2", "3", "4", "5", "6", "7", "8");
+        assertThat(applied).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9");
         assertThat(jdbc.queryForObject(
                 "SELECT count(*) FROM pg_indexes WHERE schemaname = 'accounting' AND indexname = 'ux_ledger_entry_reference_key'",
                 Integer.class)).isEqualTo(1);

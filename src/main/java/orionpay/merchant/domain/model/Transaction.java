@@ -22,6 +22,8 @@ public class Transaction {
     private String currency;
     private String nsu;
     private String authorizationCode;
+    /** RRN da bandeira (DE 37): chave da conciliação com a liquidação da Visa (FIN-12, ADR 0004). */
+    private String rrn;
     private ProductType productType;
     private TransactionSource source;
     private TransactionStatus status;
@@ -69,6 +71,15 @@ public class Transaction {
     /**
      * REGRA DE NEGÓCIO: Processa a aprovação vinda do autorizador externo (Gateway).
      */
+    /**
+     * @param rrn RRN da bandeira (DE 37). Opcional: a autorização segue sem ele, mas a venda só casa na
+     *            conciliação com a liquidação da Visa se tiver (ADR 0004).
+     */
+    public void processApproval(String nsu, String authorizationCode, String rrn) {
+        processApproval(nsu, authorizationCode);
+        this.rrn = (rrn == null || rrn.isBlank()) ? null : rrn.trim();
+    }
+
     public void processApproval(String nsu, String authorizationCode) {
         if (this.status != TransactionStatus.PENDING) {
             throw new DomainException("Transação não pode ser aprovada pois está em estado: " + this.status);

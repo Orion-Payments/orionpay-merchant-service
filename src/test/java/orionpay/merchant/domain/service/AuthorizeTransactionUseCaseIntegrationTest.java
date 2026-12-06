@@ -135,6 +135,38 @@ class AuthorizeTransactionUseCaseIntegrationTest {
                 .isEqualTo(1);
     }
 
+    @Test
+    void shouldPersistBrandRrn_WhenAuthorizerApproves() {
+        // Given: aprovação com NSU, código de autorização e o RRN da bandeira (DE 37, nsu_brand do switch)
+        when(acquiringSwitch.authorizeTransaction(any(Authorization.Request.class))).thenReturn(Optional.of(
+                Authorization.Result.builder().id(UUID.randomUUID()).responseCode("00")
+                        .nsuAcquirer("000123").authorizationCode("A1B2C3").nsuBrand("120513000123").build()));
+
+        // When
+        useCase.execute(merchantId, request(), "idem-aprovada");
+
+        // Then (FIN-12): o RRN fica na venda; é a chave da conciliação com a liquidação da Visa (ADR 0004)
+        assertThat(jdbc.queryForObject(
+                "SELECT rrn FROM core.transaction WHERE merchant_id = ? AND status = 'APPROVED'", String.class, merchantId))
+                .isEqualTo("120513000123");
+    }
+
+    @Test
+    void shouldApproveWithoutRrn_WhenSwitchDoesNotReturnIt() {
+        // Given: o switch não devolveu o RRN (só a conciliação depende dele; a autorização segue)
+        when(acquiringSwitch.authorizeTransaction(any(Authorization.Request.class))).thenReturn(Optional.of(
+                Authorization.Result.builder().id(UUID.randomUUID()).responseCode("00")
+                        .nsuAcquirer("000124").authorizationCode("D4E5F6").build()));
+
+        // When
+        useCase.execute(merchantId, request(), "idem-sem-rrn");
+
+        // Then
+        assertThat(jdbc.queryForObject(
+                "SELECT count(*) FROM core.transaction WHERE merchant_id = ? AND status = 'APPROVED' AND rrn IS NULL",
+                Integer.class, merchantId)).isEqualTo(1);
+    }
+
     private TransactionRequest request() {
         return new TransactionRequest(new BigDecimal("10.00"), ProductType.CREDIT_A_VISTA, 1,
                 "SN-" + merchantId.toString().substring(0, 8), null, "MANUAL", "VISA", "CLIENTE",
