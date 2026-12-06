@@ -142,12 +142,12 @@ Regra geral: o `merchantId` vem **sempre do token JWT** (`SecurityContextService
 
 Levantamento de 05/12/2026: a venda ia até a agenda e o saque, mas o lado da bandeira não fechava. O arquivo de compensação ficava parado, nenhum arquivo de liquidação voltava, a conciliação era um stub e o dinheiro era liberado só pela data da parcela.
 
-### FIN-12 · Venda sem o RRN da bandeira · P1 · P
+### FIN-12 · Venda sem o RRN da bandeira · P1 · P ✅
 - **Problema:** o switch devolve o RRN (DE 37) no `nsu_brand` do `AuthorizeResponse` e o `AcquiringSwitchGrpcAdapter` o lê, mas `core.transaction` não tem a coluna e o valor se perde. Sem RRN a liquidação da Visa não casa com a venda.
 - **O que fazer:** migration com `core.transaction.rrn` e gravar o `nsuBrand` na aprovação.
 - **Critérios de aceite:**
-  - [ ] Teste com Postgres real: venda aprovada grava o RRN devolvido pelo switch.
-  - [ ] Venda aprovada sem RRN continua sendo gravada (RRN é opcional na autorização; só a conciliação depende dele).
+  - [x] Teste com Postgres real: venda aprovada grava o RRN devolvido pelo switch (`AuthorizeTransactionUseCaseIntegrationTest`). Migration `V9__transaction_rrn.sql`, com índice por RRN + código de autorização.
+  - [x] Venda aprovada sem RRN continua sendo gravada (RRN é opcional na autorização; só a conciliação depende dele).
 
 ### FIN-13 · Parcela liberada sem a bandeira ter pago · P0 · M
 - **Problema:** o settlement-service credita a parcela quando a data prevista chega, sem saber se a Visa liquidou a venda. Venda não liquidada seria paga com dinheiro da casa.
