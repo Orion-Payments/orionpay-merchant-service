@@ -234,6 +234,19 @@ Levantamento de 05/12/2026: a venda ia até a agenda e o saque, mas o lado da ba
   - [ ] Nenhum `@CrossOrigin` no código.
   - [ ] Origens definidas em `cors.allowed-origins`.
 
+### SEC-10 · Dados do cartão em claro do terminal até a API · P1 · G
+- **Problema:** o SoftPOS (`frontend/orionpay-merchant-softpos`, repositório `franciscoaraujo/franciscoaraujo-orionpay-merchant-softpos`) envia número do cartão, validade e CVV em JSON para `POST /api/v1/transactions/authorize`, por HTTP sem TLS (`ApiConfig.kt`: `BASE_URL = "http://..."`; `AndroidManifest.xml`: `usesCleartextTraffic="true"`). Numa venda por aproximação o CVV nem existe: o app manda `"000"` (`HttpPaymentGatewayAdapter.kt:55`). Sem o criptograma do chip, manda `"0000000000000000"` (`:60`), e o merchant-service aceita: o `TransactionRequestValidator` só confere que o campo não está vazio, e ninguém valida o criptograma (ARQC) no emissor ou no HSM. O contrato da API (`TransactionRequest`) foi desenhado para receber o PAN aberto.
+- **O que fazer:**
+  - TLS obrigatório entre terminal e API (sem cleartext no app; certificado fixado no SoftPOS);
+  - cartão protegido desde o terminal: PAN e trilha cifrados (DUKPT ou chave de sessão do HSM) e PIN só como PIN block; o merchant-service repassa ao switch sem abrir;
+  - sem CVV em venda presencial; criptograma obrigatório e repassado no DE 55 para validação do emissor;
+  - recusar venda CHIP/CONTACTLESS com criptograma ausente ou zerado.
+- **Critérios de aceite:**
+  - [ ] O app não fala HTTP sem TLS (cleartext desligado).
+  - [ ] O merchant-service não recebe PAN em claro do terminal; nenhum PAN completo em log, banco ou corpo de requisição registrado.
+  - [ ] Teste: venda CONTACTLESS com criptograma `0000000000000000` é recusada.
+- **Nota:** é pré-requisito de certificação PCI (PCI DSS e, para o SoftPOS, PCI MPoC) e da homologação com a bandeira.
+
 ---
 
 ## Épico 4: Mensageria / Outbox
@@ -325,6 +338,13 @@ Levantamento de 05/12/2026: a venda ia até a agenda e o saque, mas o lado da ba
 - **O que fazer:** tratar `TransactionDeclinedException` antes do `catch` genérico, com log em nível INFO/WARN e sem stack trace.
 - **Critérios de aceite:**
   - [ ] Venda negada gera uma linha de log com o código de resposta, sem stack trace.
+
+### ARQ-08 · SoftPOS aponta para a porta errada · P2 · P
+- **Problema:** o `ApiConfig.kt` do SoftPOS fixa `API_HOST = "192.168.15.187"` e `API_PORT = "8080"`. O merchant-service roda na 8085; a 8080 local é do kafka-ui. Do jeito que está, o app não fala com a API, e por isso as vendas dos testes ponta a ponta entram direto pela API e não pelo app.
+- **O que fazer:** endereço da API por configuração de build (`buildConfigField` por flavor: local, homologação, produção), sem IP fixo no código; porta padrão 8085 no flavor local.
+- **Critérios de aceite:**
+  - [ ] O app de desenvolvimento autoriza uma venda no merchant-service local sem editar código.
+  - [ ] Nenhum IP ou porta fixos no código do app.
 
 ---
 
