@@ -452,6 +452,89 @@ Detalhes e evidências de cada item em `docs/AVALIACAO_BANCO_DADOS.md`.
 
 ---
 
+## Épico 8: Simulação fiel da VisaNet
+
+A OrionPay não se conecta à Visa real nesta fase: tudo é testado contra o `gateway-visa`. Um teste só prova o que o simulador reproduz com fidelidade. A matriz em `gateway-visa/docs/FIDELIDADE_VISANET.md` mostra, comportamento por comportamento, o que é fiel, simplificado ou falta; cada item abaixo cita as linhas dela. Regra: cada correção muda o simulador **e** a OrionPay juntos, com a fonte da regra registrada na matriz, para os dois lados não errarem do mesmo jeito.
+
+### SIM-01 · Venda em dual message: autorização (0100) e captura na compensação · P1 · G
+- **Problema (matriz 1.1, 4.2):** o switch manda `0200` para toda venda e o simulador debita o cartão na autorização. Na VisaNet a venda com cartão é `0100`: o emissor só reserva o valor, e a cobrança acontece na compensação.
+- **O que fazer:** o switch manda `0100`; o simulador reserva (saldo disponível cai, débito não); a compensação (TC 05) efetiva o débito; reserva sem captura expira. Estorno antes da captura libera a reserva.
+- **Critérios de aceite:**
+  - [ ] Teste: venda aprovada reduz o disponível do cartão sem debitar; o débito acontece ao processar a compensação; reserva não capturada expira.
+
+### SIM-02 · Estorno completo: 0400/0420 com os dados da venda original · P1 · G
+- **Problema (matriz 2.1, 2.2):** o simulador devolve saldo no `0400` só pelo PAN e valor; o `0420` recebe `06`, e o DE 90 nem existe no parser. O switch manda o `0420` só com o STAN. O estorno do merchant não chega ao switch (FIN-17, que este item cobre do lado da rede).
+- **O que fazer:** DE 90 (dados da venda original) no parser e no switch; o simulador casa o estorno com a venda original e desfaz a reserva ou o débito; `0420` com `0430` e reenvio até confirmação; RPC de estorno no switch chamado pelo `RefundTransactionUseCase`.
+- **Critérios de aceite:**
+  - [ ] Teste: venda aprovada e estornada devolve o disponível do cartão; estorno de venda inexistente é recusado; `0420` repetido não devolve duas vezes.
+
+### SIM-03 · Mensagem completa da venda e erro de formato · P1 · M
+- **Problema (matriz 1.2, 1.3, 1.5):** o switch manda só DE 2, 4, 11, 41, 49, 52; o gRPC do merchant não tem validade, modo de entrada, chip nem estabelecimento. O simulador não exige nenhum campo, e um campo fora do dicionário derruba a mensagem sem resposta (o switch só vê timeout). Validade (`54`) e tentativas de PIN (`75`) não existem.
+- **O que fazer:** levar ao switch e à mensagem os campos da venda (DE 3, 7, 12, 13, 14, 22, 25, 35, 42, 43, 49, 55); o simulador valida os obrigatórios e responde `30` para formato inválido ou campo desconhecido; regras de validade e de tentativas de PIN no emissor.
+- **Critérios de aceite:**
+  - [ ] Teste: mensagem sem campo obrigatório recebe `30`, nunca fica sem resposta; cartão vencido recebe `54`.
+
+### SIM-04 · Chip: criptograma ARQC validado e ARPC devolvido · P1 · G
+- **Problema (matriz 1.6):** o DE 55 é ignorado pelo simulador e não é enviado pelo switch; o merchant aceita criptograma zerado (SEC-10).
+- **O que fazer:** cartões simulados com chave de criptograma (por cartão); o simulador valida o ARQC (EMV Book 2) e devolve o ARPC; criptograma inválido recebe recusa; o switch leva o DE 55.
+- **Critérios de aceite:**
+  - [ ] Teste: venda com ARQC válido é aprovada com ARPC; com criptograma zerado ou alterado, recusada.
+
+### SIM-05 · Transaction ID e ARN ligando autorização, compensação e disputa · P2 · M
+- **Problema (matriz 1.9):** a conciliação usa RRN + código de autorização; a rede usa o Transaction ID gerado na autorização e o ARN na compensação.
+- **O que fazer:** o simulador gera o Transaction ID na autorização; o merchant grava; a compensação leva Transaction ID e ARN; a liquidação devolve; a conciliação casa por eles (RRN fica como apoio).
+- **Critérios de aceite:**
+  - [ ] Teste: liquidação com RRN igual e Transaction ID diferente não casa.
+
+### SIM-06 · Chave de zona e troca de chaves por mensagem de rede · P2 · M
+- **Problema (matriz 1.7, 1.8, 3.1):** o simulador decripta o PIN com uma chave por cartão e não verifica o PIN; MAC com chave fixa; o `0800` não troca chaves.
+- **O que fazer:** ZPK e chave de MAC da zona OrionPay–Visa, trocadas por `0800`; o switch usa a chave da zona; o emissor verifica o PIN (PIN do cartão simulado guardado como PVV ou equivalente).
+- **Critérios de aceite:**
+  - [ ] Teste: troca de chave por `0800` e venda com PIN certo aprovada / PIN errado `55`, com a chave nova.
+
+### SIM-07 · Stand-in (STIP) e avisos ao emissor · P2 · M
+- **Problema (matriz 2.3, 3.2):** emissor fora responde `91`; `0220` é processado como venda nova.
+- **O que fazer:** regras de stand-in por emissor (limite por venda e por dia); decisão em stand-in gera aviso ao emissor quando ele volta; `0120`/`0220` tratados como aviso.
+- **Critérios de aceite:**
+  - [ ] Teste: com o emissor fora, venda dentro do limite de stand-in é aprovada e o emissor recebe o aviso ao voltar; acima do limite, recusada.
+
+### SIM-08 · Ciclo do dia: limite diário, corte e dias úteis · P2 · P
+- **Problema (matriz 3.4):** o `daily_spent` dos cartões nunca volta a zero; a liquidação é sempre D+1 corrido.
+- **O que fazer:** reinício diário do limite no simulador; calendário de dias úteis para a data de liquidação.
+- **Critérios de aceite:**
+  - [ ] Teste: gasto do dia volta a zero na virada; venda de sexta liquida no dia útil seguinte.
+
+### SIM-09 · Base II completo: crédito, liquidação líquida e intercâmbio por tabela · P2 · G
+- **Problema (matriz 4.1, 4.3, 4.4):** só existe TC 05; liquidação por venda; intercâmbio fixo por produto; o intercâmbio não vai para o razão.
+- **O que fazer:** TC 06 (estorno após captura) e TC 07; relatório de liquidação com o líquido do dia; tabela de intercâmbio (produto, MCC, modo de entrada, parcelas); lançamento do recebível da bandeira e do custo de intercâmbio no razão (ADR 0003).
+- **Critérios de aceite:**
+  - [ ] Teste: venda estornada depois da compensação sai como TC 06 e reduz a liquidação; o líquido do dia bate com a soma das vendas menos intercâmbio.
+
+### SIM-10 · Disputas: chargeback e reapresentação · P2 · G
+- **Problema (matriz 4.5):** não existe; tabelas vazias (FIN-18, que este item cobre do lado da rede).
+- **O que fazer:** o simulador abre chargeback com motivo e prazo; o interchange recebe, o merchant debita ou bloqueia; reapresentação e resultado.
+- **Critérios de aceite:**
+  - [ ] Teste: chargeback de venda liquidada debita o lojista (ou a agenda) e registra a disputa; reapresentação aceita devolve.
+
+### SIM-11 · Parcelado lojista com repasse por parcela · P2 · G
+- **Problema (matriz 4.6):** a Visa simulada liquida a venda inteira de uma vez (simplificação da ADR 0004).
+- **O que fazer:** campos nacionais do parcelamento na autorização; a liquidação repassa cada parcela no vencimento; o portão do settlement passa a ser por parcela.
+- **Critérios de aceite:**
+  - [ ] Teste: venda em 3x gera três liquidações, uma por vencimento, e cada parcela só é paga depois da sua.
+
+### SIM-12 · Instabilidade realista da rede · P3 · M
+- **Problema (matriz 3.3):** `error_probability` é inteiro (0 ou 100%); não há resposta tardia, duplicada nem queda de link.
+- **O que fazer:** probabilidade em percentual; resposta depois do timeout do switch; resposta duplicada; derrubar e restabelecer a conexão.
+- **Critérios de aceite:**
+  - [ ] Teste: com resposta tardia, o switch estorna (`0420`) e a venda não fica aprovada no emissor.
+
+### SIM-13 · Roteiro de certificação automatizado · P1 · M
+- **O que fazer:** catálogo de casos no formato de homologação de adquirente (venda aprovada com chip e com PIN, recusas por código, estorno total e por timeout, stand-in, duplicidade, compensação com crédito, chargeback, parcelado), rodando no `tools/e2e` contra o simulador. Cada caso cita a linha da matriz; caso de comportamento ainda simplificado fica marcado como pendente, não como aprovado.
+- **Critérios de aceite:**
+  - [ ] Relatório por caso (aprovado / falhou / pendente de fidelidade), versionado junto da matriz.
+
+---
+
 ## Ordem sugerida (sprints)
 
 | Sprint | Itens |
@@ -462,3 +545,4 @@ Detalhes e evidências de cada item em `docs/AVALIACAO_BANCO_DADOS.md`.
 | **Prioridade imediata (banco)** | DB-01, DB-02, depois DB-03, DB-04, DB-05, DB-06 |
 | **4: Saúde do código** | ARQ-01, ARQ-02, ARQ-03, ARQ-06, BLD-04 |
 | **Saque real (antes de dinheiro de verdade)** | SEC-09 (destino fixo), depois FIN-20 (PIX real) |
+| **Simulação fiel da VisaNet** | SIM-13 (roteiro, cresce junto), SIM-01 e SIM-02, SIM-03, SIM-04, depois SIM-05 a SIM-12 |
