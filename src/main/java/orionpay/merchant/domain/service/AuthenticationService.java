@@ -152,8 +152,21 @@ public class AuthenticationService {
                 jwtProperties.accessTokenExpirationMinutes() * 60,
                 jwtProperties.refreshTokenExpirationDays() * 24 * 60 * 60,
                 user.getRole().name(),
-                user.getMerchantId()
+                user.getMerchantId(),
+                merchantNameOf(user.getMerchantId())
         );
+    }
+
+    /**
+     * Razão social do lojista, para o portal e o app mostrarem quem está logado. É só exibição: sem cadastro achado
+     * devolve null em vez de barrar o login.
+     */
+    public String merchantNameOf(UUID merchantId) {
+        if (merchantId == null) return null;
+        return merchantRepository.findById(merchantId)
+                .map(MerchantEntity::getLegalName)
+                .filter(name -> !name.isBlank())
+                .orElse(null);
     }
 
     private void revokeActiveRefreshTokens(UUID userId) {

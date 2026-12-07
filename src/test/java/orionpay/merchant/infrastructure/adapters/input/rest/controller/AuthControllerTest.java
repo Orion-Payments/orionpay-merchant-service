@@ -58,7 +58,7 @@ class AuthControllerTest {
     void login_ShouldReturnOk() throws Exception {
         LoginRequest request = new LoginRequest("admin@test.com", "password");
 
-        TokenResponse response = new TokenResponse("access_token", "refresh_token", "Bearer", 3600L, 7200L, "MERCHANT", UUID.randomUUID());
+        TokenResponse response = new TokenResponse("access_token", "refresh_token", "Bearer", 3600L, 7200L, "MERCHANT", UUID.randomUUID(), "Lojista Teste");
         when(authenticationService.login(any(), any())).thenReturn(response);
 
         mockMvc.perform(post("/api/auth/login")
@@ -72,7 +72,7 @@ class AuthControllerTest {
     void refresh_ShouldReturnOk() throws Exception {
         RefreshTokenRequest request = new RefreshTokenRequest("refresh_token");
 
-        TokenResponse response = new TokenResponse("new_access_token", "new_refresh_token", "Bearer", 3600L, 7200L, "MERCHANT", UUID.randomUUID());
+        TokenResponse response = new TokenResponse("new_access_token", "new_refresh_token", "Bearer", 3600L, 7200L, "MERCHANT", UUID.randomUUID(), "Lojista Teste");
         when(authenticationService.refresh(any())).thenReturn(response);
 
         mockMvc.perform(post("/api/auth/refresh")
