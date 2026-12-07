@@ -245,6 +245,8 @@ Levantamento de 05/12/2026: a venda ia até a agenda e o saque, mas o lado da ba
   - [ ] O app não fala HTTP sem TLS (cleartext desligado).
   - [ ] O merchant-service não recebe PAN em claro do terminal; nenhum PAN completo em log, banco ou corpo de requisição registrado.
   - [ ] Teste: venda CONTACTLESS com criptograma `0000000000000000` é recusada.
+- **Achado em 06/12/2026 (SoftPOS em uso, `AndroidStudioProjects/maquinha_simulate`, branch `develop`):** o app grava no log do Android (tag `ORION_TX`) o corpo inteiro da venda, com número completo do cartão, trilha 2 e PIN block. Qualquer app com acesso ao logcat, ou um relatório de bug, leva esses dados. O switch também grava PAN completo e PIN block em nível debug (`Worker HSM`).
+  - [ ] Nenhum PAN completo, trilha ou PIN block em log do app, do switch ou do simulador (mascarar como no merchant-service).
 - **Nota:** é pré-requisito de certificação PCI (PCI DSS e, para o SoftPOS, PCI MPoC) e da homologação com a bandeira.
 
 ---
@@ -528,6 +530,12 @@ A OrionPay não se conecta à Visa real nesta fase: tudo é testado contra o `ga
 - **Critérios de aceite:**
   - [ ] Teste: com resposta tardia, o switch estorna (`0420`) e a venda não fica aprovada no emissor.
 
+### SIM-14 · Tradução de PIN entre switch e HSM fora do protocolo · P1 · M
+- **Problema (matriz 1.7):** no teste com o SoftPOS e cartão físico com senha (06/12/2026), o switch avisa "Frame 'CT' tem 29 bytes, esperado 37" e o HSM de PIN (`hsm_simulator.py`) devolve um PIN traduzido de 16 bytes, quando um PIN block tem 8. O simulador VisaNet "decifra" esse bloco sem erro porque não verifica o PIN (SIM-06): a venda com senha errada passaria. Junto com o eco do DE 52 na resposta (corrigido no gateway-visa #7), esse desencontro fazia a venda com senha voltar 91 depois de aprovada e debitada.
+- **O que fazer:** alinhar o comando de tradução (CT/RT) entre switch e HSM: tamanho do frame, PAN de 12 dígitos, chaves de origem (terminal) e destino (zona Visa), PIN block de saída com 8 bytes; teste de contrato dos dois lados. Depois, com o SIM-06, o emissor verifica o PIN.
+- **Critérios de aceite:**
+  - [ ] Teste: PIN block do terminal traduzido pelo HSM é decifrado pelo simulador com o PIN digitado; frame `CT` no tamanho do protocolo, sem aviso.
+
 ### SIM-13 · Roteiro de certificação automatizado · P1 · M
 - **O que fazer:** catálogo de casos no formato de homologação de adquirente (venda aprovada com chip e com PIN, recusas por código, estorno total e por timeout, stand-in, duplicidade, compensação com crédito, chargeback, parcelado), rodando no `tools/e2e` contra o simulador. Cada caso cita a linha da matriz; caso de comportamento ainda simplificado fica marcado como pendente, não como aprovado.
 - **Critérios de aceite:**
@@ -545,4 +553,4 @@ A OrionPay não se conecta à Visa real nesta fase: tudo é testado contra o `ga
 | **Prioridade imediata (banco)** | DB-01, DB-02, depois DB-03, DB-04, DB-05, DB-06 |
 | **4: Saúde do código** | ARQ-01, ARQ-02, ARQ-03, ARQ-06, BLD-04 |
 | **Saque real (antes de dinheiro de verdade)** | SEC-09 (destino fixo), depois FIN-20 (PIX real) |
-| **Simulação fiel da VisaNet** | SIM-13 (roteiro, cresce junto), SIM-01 e SIM-02, SIM-03, SIM-04, depois SIM-05 a SIM-12 |
+| **Simulação fiel da VisaNet** | SIM-13 (roteiro, cresce junto), SIM-14 (PIN), SIM-01 e SIM-02, SIM-03, SIM-04, depois SIM-05 a SIM-12 |
