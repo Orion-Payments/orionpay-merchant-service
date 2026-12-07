@@ -1,5 +1,6 @@
 package orionpay.merchant.config;
 
+import jakarta.servlet.DispatcherType;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
@@ -54,6 +55,11 @@ public class SecurityConfig {
                                 "/api/auth/register",
                                 "/api/v1/merchants/onboarding")
                         .permitAll()
+                        // Despacho interno de erro (/error): a requisição original já passou pela autorização. Sem
+                        // isto, um 404 (rota inexistente) ou qualquer exceção virava 401 "Não autenticado", porque o
+                        // /error é um novo despacho sem o usuário do token; o portal entendia como sessão inválida e
+                        // voltava para o login. Sem token, a requisição original continua barrada com 401.
+                        .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         // Serviço do portal do lojista: só ROLE_MERCHANT. O admin usa o backoffice
                         // e não faz login aqui (AuthenticationService); isto barra tokens antigos.
                         .anyRequest().hasRole("MERCHANT")
