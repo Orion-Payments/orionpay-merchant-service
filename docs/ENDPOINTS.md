@@ -1,6 +1,6 @@
 # Endpoints — OrionPay Merchant Service
 
-O serviço tem 23 endpoints REST em 9 controllers. Os controllers ficam em
+O serviço tem 24 endpoints REST em 10 controllers. Os controllers ficam em
 `src/main/java/orionpay/merchant/infrastructure/adapters/input/rest/controller/`.
 
 ## Auth: `/api/auth` (`AuthController`)
@@ -33,6 +33,12 @@ O serviço tem 23 endpoints REST em 9 controllers. Os controllers ficam em
 | GET | `/api/v1/transactions/extrato` | `TransactionController` |
 | POST | `/api/v1/transactions/refund` | `TransactionController` |
 | POST | `/api/v1/transactions/{transactionId}/send-email` | `TransactionEmailController` |
+
+## Terminais: `/api/v1/terminals` (`TerminalController`)
+
+| Método | Path | Observação |
+|---|---|---|
+| GET | `/api/v1/terminals` | Terminais do lojista do token (`id`, `serialNumber`, `model`, `status`, `statusDescription`). Qualquer `merchantId` enviado é ignorado. |
 
 ## Dashboard: `/api/v1/dashboard` (`DashboardController`)
 

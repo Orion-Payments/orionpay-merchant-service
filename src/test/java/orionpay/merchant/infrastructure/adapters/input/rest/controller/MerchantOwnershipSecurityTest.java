@@ -61,7 +61,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
                 DashboardController.class,
                 AuthController.class,
                 TransactionEmailController.class,
-                TransactionController.class
+                TransactionController.class,
+                TerminalController.class
         },
         excludeFilters = @ComponentScan.Filter(type = FilterType.ASSIGNABLE_TYPE, classes = JpaConfig.class)
 )
@@ -87,6 +88,7 @@ class MerchantOwnershipSecurityTest {
     @MockitoBean private AuthorizeTransactionUseCase authorizeTransactionUseCase;
     @MockitoBean private GetTransactionExtratoUseCase getTransactionExtratoUseCase;
     @MockitoBean private RefundTransactionUseCase refundTransactionUseCase;
+    @MockitoBean private orionpay.merchant.domain.service.ListMerchantTerminalsUseCase listMerchantTerminalsUseCase;
     @MockitoBean private orionpay.merchant.infrastructure.adapters.output.ratelimit.ReceiptRateLimiter receiptRateLimiter;
 
     private String tokenMerchantA;
@@ -375,6 +377,35 @@ class MerchantOwnershipSecurityTest {
         mockMvc.perform(get("/api/auth/me")
                         .header("Authorization", bearer(tokenMerchantA)))
                 .andExpect(status().isOk());
+    }
+
+    // ---------------------------------------------------------------- terminais do lojista
+
+    @Test
+    void shouldListOnlyAuthenticatedMerchantTerminals_WhenAnotherMerchantIdIsSent() throws Exception {
+        // Given: lojista A autenticado tenta pedir os terminais de B pela query string
+        when(listMerchantTerminalsUseCase.execute(MERCHANT_A)).thenReturn(java.util.List.of(
+                orionpay.merchant.domain.model.Terminal.restore(UUID.randomUUID(), "POS-A-01", "SoftPOS", MERCHANT_A,
+                        orionpay.merchant.domain.model.enums.TerminalStatus.ACTIVE)));
+
+        // When / Then: a resposta traz só o terminal de A
+        mockMvc.perform(get("/api/v1/terminals").param("merchantId", MERCHANT_B.toString())
+                        .header("Authorization", bearer(tokenMerchantA)))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.length()").value(1))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$[0].serialNumber").value("POS-A-01"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$[0].status").value("ACTIVE"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$[0].merchantId").doesNotExist());
+        verify(listMerchantTerminalsUseCase).execute(MERCHANT_A);
+        verify(listMerchantTerminalsUseCase, never()).execute(MERCHANT_B);
+    }
+
+    @Test
+    void shouldReturnForbidden_WhenAdminListsTerminals() throws Exception {
+        // Admin não usa este serviço (opera pelo backoffice)
+        mockMvc.perform(get("/api/v1/terminals").header("Authorization", bearer(tokenAdmin)))
+                .andExpect(status().isForbidden());
+        verify(listMerchantTerminalsUseCase, never()).execute(any());
     }
 
     @Test
