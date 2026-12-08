@@ -27,6 +27,11 @@ public class TerminalRepositoryAdapter implements TerminalRepository {
     }
 
     @Override
+    public Optional<Terminal> findById(UUID id) {
+        return jpaTerminalRepository.findById(id).map(terminalMapper::toDomain);
+    }
+
+    @Override
     public List<Terminal> findAllByMerchantId(UUID merchantId) {
         return jpaTerminalRepository.findByMerchantId(merchantId).stream()
                 .map(terminalMapper::toDomain)

@@ -32,6 +32,9 @@ class TransactionControllerTest {
     private MockMvc mockMvc;
 
     @MockBean
+    private orionpay.merchant.domain.service.GetTransactionDetailUseCase getTransactionDetailUseCase;
+
+    @MockBean
     private AuthorizeTransactionUseCase authorizeUseCase;
 
     @MockBean

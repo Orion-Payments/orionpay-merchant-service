@@ -10,8 +10,10 @@ import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 import orionpay.merchant.config.AuthenticatedUser;
 import orionpay.merchant.domain.service.AuthorizeTransactionUseCase;
+import orionpay.merchant.domain.service.GetTransactionDetailUseCase;
 import orionpay.merchant.domain.service.GetTransactionExtratoUseCase;
 import orionpay.merchant.domain.service.RefundTransactionUseCase;
+import orionpay.merchant.infrastructure.adapters.input.rest.dto.TransactionDetailResponse;
 import orionpay.merchant.infrastructure.adapters.input.rest.dto.RefundRequest;
 import orionpay.merchant.infrastructure.adapters.input.rest.dto.TransactionExtratoResponse;
 import orionpay.merchant.infrastructure.adapters.input.rest.dto.TransactionRequest;
@@ -27,6 +29,7 @@ public class TransactionController {
 
     private final AuthorizeTransactionUseCase authorizeUseCase;
     private final GetTransactionExtratoUseCase getExtratoUseCase;
+    private final GetTransactionDetailUseCase getDetailUseCase;
     private final RefundTransactionUseCase refundUseCase;
     private final SecurityContextService securityContextService;
 
@@ -48,6 +51,16 @@ public class TransactionController {
         UUID merchantId = securityContextService.getCurrentMerchantId();
         Page<TransactionExtratoResponse> extrato = getExtratoUseCase.execute(merchantId, pageable);
         return ResponseEntity.ok(extrato);
+    }
+
+    /**
+     * Detalhe de uma venda do lojista (portal: gaveta de detalhe e comprovante). Venda de outro lojista responde 404,
+     * como se não existisse.
+     */
+    @GetMapping("/{transactionId}/detail")
+    public ResponseEntity<TransactionDetailResponse> getDetail(@PathVariable UUID transactionId) {
+        UUID merchantId = securityContextService.getCurrentMerchantId();
+        return ResponseEntity.ok(TransactionDetailResponse.from(getDetailUseCase.execute(transactionId, merchantId)));
     }
 
     @PostMapping("/refund")

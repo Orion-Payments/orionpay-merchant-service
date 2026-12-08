@@ -80,6 +80,8 @@ class AuthorizeTransactionUseCaseIntegrationTest {
     @MockitoBean private AcquiringSwitchPort acquiringSwitch;
     @MockitoBean private IdempotencyService idempotencyService;
     @MockitoBean private EventPublisherPort eventPublisher;
+    // Gestão de Aceitação: aqui o schema vem do Hibernate (sem a V10); sem stub, todo produto é aceito
+    @MockitoBean private MerchantAcceptanceService acceptanceService;
 
     private UUID merchantId;
     private UUID terminalId;

@@ -10,6 +10,8 @@ public interface TerminalRepository {
 
     Optional<Terminal> findBySerialNumber(String serialNumber);
 
+    Optional<Terminal> findById(UUID id);
+
     List<Terminal> findAllByMerchantId(UUID merchantId);
 
     Terminal save(Terminal terminal);

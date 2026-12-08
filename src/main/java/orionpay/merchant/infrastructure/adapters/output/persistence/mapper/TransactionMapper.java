@@ -41,6 +41,9 @@ public interface TransactionMapper {
     @Mapping(target = "brand", source = "cardBrand") 
     @Mapping(target = "lastFour", source = "cardLastFour")
     @Mapping(target = "holderName", source = "cardHolderName")
+    @Mapping(target = "authCode", source = "authorizationCode")
+    @Mapping(target = "terminalSerialNumber", source = "source.terminalSerialNumber")
+    @Mapping(target = "entryMode", source = "source.entryMode")
     @Mapping(target = "externalId", expression = "java(\"optr_\" + transaction.getNsu())")
     ExtratoTransactionDetail toDetailDomain(Transaction transaction);
 }

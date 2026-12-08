@@ -1,5 +1,7 @@
 package orionpay.merchant.domain.model;
 
+import orionpay.merchant.domain.model.enums.ProductType;
+
 import lombok.Builder;
 import lombok.Value;
 
@@ -27,4 +29,9 @@ public class ExtratoTransactionDetail {
     String terminalSerialNumber;
     String entryMode;   // CHIP, CONTACTLESS, MANUAL
     String authCode;    // Código de autorização do adquirente
+
+    // Para o detalhe do portal (GET /transactions/{id}/detail)
+    BigDecimal netAmount;       // Valor líquido (depois do MDR)
+    ProductType productType;    // DEBIT, CREDIT_A_VISTA, CREDIT_PARCELADO
+    String refusalReason;       // Motivo da recusa (venda negada)
 }

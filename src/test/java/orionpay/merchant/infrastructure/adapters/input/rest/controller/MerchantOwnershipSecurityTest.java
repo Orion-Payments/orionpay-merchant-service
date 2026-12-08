@@ -89,6 +89,8 @@ class MerchantOwnershipSecurityTest {
     @MockitoBean private GetTransactionExtratoUseCase getTransactionExtratoUseCase;
     @MockitoBean private RefundTransactionUseCase refundTransactionUseCase;
     @MockitoBean private orionpay.merchant.domain.service.ListMerchantTerminalsUseCase listMerchantTerminalsUseCase;
+    @MockitoBean private orionpay.merchant.domain.service.ManageMerchantTerminalsUseCase manageMerchantTerminalsUseCase;
+    @MockitoBean private orionpay.merchant.domain.service.GetTransactionDetailUseCase getTransactionDetailUseCase;
     @MockitoBean private orionpay.merchant.infrastructure.adapters.output.ratelimit.ReceiptRateLimiter receiptRateLimiter;
 
     private String tokenMerchantA;

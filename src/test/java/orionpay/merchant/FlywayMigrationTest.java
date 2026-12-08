@@ -50,12 +50,12 @@ class FlywayMigrationTest {
         List<String> applied = jdbc.queryForList(
                 "SELECT version FROM core.flyway_schema_history WHERE success AND version IS NOT NULL ORDER BY installed_rank", String.class);
 
-        assertThat(applied).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9");
+        assertThat(applied).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10");
         assertThat(jdbc.queryForObject(
                 "SELECT count(*) FROM pg_indexes WHERE schemaname = 'accounting' AND indexname = 'ux_ledger_entry_reference_key'",
                 Integer.class)).isEqualTo(1);
         assertThat(jdbc.queryForObject(
                 "SELECT count(*) FROM information_schema.tables WHERE table_schema IN ('core','ops','accounting','audit') AND table_type = 'BASE TABLE'",
-                Integer.class)).as("as 19 tabelas do serviço + o histórico do Flyway").isEqualTo(20);
+                Integer.class)).as("as 20 tabelas do serviço (V10: ops.merchant_acceptance) + o histórico do Flyway").isEqualTo(21);
     }
 }

@@ -36,6 +36,7 @@ public class AuthorizeTransactionUseCase {
     private final IdempotencyService idempotencyService;
     private final EventPublisherPort eventPublisher;
     private final TerminalRepository terminalRepository;
+    private final MerchantAcceptanceService acceptanceService;
 
     /**
      * @param merchantId lojista autenticado, vindo do token (SEC-02). Nunca do corpo da requisição.
@@ -48,6 +49,12 @@ public class AuthorizeTransactionUseCase {
         // SEC-02: o terminal precisa ser do lojista do token e estar ativo. Validado antes da trava de
         // idempotência para que uma recusa determinística não prenda a chave.
         validateTerminal(merchantId, request.terminalSn());
+        // Gestão de Aceitação (portal): produto desligado pelo lojista não chega ao switch. Também antes da trava
+        // de idempotência, pelo mesmo motivo do terminal.
+        if (acceptanceService.isRefused(merchantId, request.productType())) {
+            throw new DomainException("O lojista não aceita " + request.productType().getDescription()
+                    + ": o produto está desligado na Gestão de Aceitação.", "PRODUCT_NOT_ACCEPTED");
+        }
 
         IdempotencyResult cachedResult = idempotencyService.checkAndLock(idempotencyKey);
         if (cachedResult != null) {

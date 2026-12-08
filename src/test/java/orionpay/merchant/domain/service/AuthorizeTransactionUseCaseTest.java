@@ -49,6 +49,8 @@ class AuthorizeTransactionUseCaseTest {
     private EventPublisherPort eventPublisher;
     @Mock
     private TerminalRepository terminalRepository;
+    @Mock
+    private MerchantAcceptanceService acceptanceService; // sem stub: isRefused = false (produto aceito)
 
     @InjectMocks
     private AuthorizeTransactionUseCase useCase;
@@ -190,6 +192,24 @@ class AuthorizeTransactionUseCaseTest {
         DomainException ex = assertThrows(DomainException.class, () -> useCase.execute(merchantId, request, idempotencyKey));
         assertThat(ex.getMessage()).contains("inativo");
         verify(acquiringSwitch, never()).authorizeTransaction(any());
+    }
+
+    // ---------------------------------------------------------------- Gestão de Aceitação (portal)
+
+    @Test
+    void shouldRejectSale_WhenMerchantTurnedTheProductOff() {
+        // Given: terminal válido, mas o lojista desligou o crédito à vista no portal
+        TransactionRequest request = requestWithTerminal("TERM1");
+        when(terminalRepository.findBySerialNumber("TERM1")).thenReturn(Optional.of(activeTerminal("TERM1")));
+        when(acceptanceService.isRefused(merchantId, ProductType.CREDIT_A_VISTA)).thenReturn(true);
+
+        // When
+        DomainException ex = assertThrows(DomainException.class, () -> useCase.execute(merchantId, request, idempotencyKey));
+
+        // Then: recusada antes do switch e sem prender a chave de idempotência
+        assertThat(ex.getCode()).isEqualTo("PRODUCT_NOT_ACCEPTED");
+        verify(acquiringSwitch, never()).authorizeTransaction(any());
+        verify(idempotencyService, never()).checkAndLock(anyString());
     }
 
     // ---------------------------------------------------------------- DB-05: NSU real obrigatório
