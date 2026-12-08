@@ -249,6 +249,22 @@ Levantamento de 05/12/2026: a venda ia até a agenda e o saque, mas o lado da ba
   - [ ] Nenhum PAN completo, trilha ou PIN block em log do app, do switch ou do simulador (mascarar como no merchant-service).
 - **Nota:** é pré-requisito de certificação PCI (PCI DSS e, para o SoftPOS, PCI MPoC) e da homologação com a bandeira.
 
+### SEC-11 · Compensação sem o número do cartão · P1 · G
+- **Problema (08/12/2026, layout Base II):** o TC 05 do Base II leva o número completo da conta (posições 5-20) e o emissor
+  casa a venda por ele. A OrionPay não guarda o PAN em lugar nenhum (só BIN e 4 últimos, bom para o escopo PCI), então o
+  interchange manda a conta **mascarada** (BIN + zeros + 4 últimos). Funciona com o simulador, que acha a venda pelo
+  ARN; a rede real recusaria o arquivo.
+- **O que fazer:** decidir entre guardar o PAN cifrado (chave do HSM, DUKPT/chave de dados, nunca em claro em log, banco
+  ou memória além do necessário) ou um token de rede/cofre que o interchange troque pelo PAN só na hora de gerar a
+  compensação. O switch é quem vê o PAN na autorização: é ele (ou um cofre separado) que guarda, não o
+  merchant-service. Registrar a decisão em ADR, com o impacto no escopo PCI DSS.
+- **Critérios de aceite:**
+  - [ ] ADR com a decisão (cofre/token × PAN cifrado) e o escopo PCI resultante.
+  - [ ] Compensação com o número completo da conta; nenhum PAN em claro em log, banco ou arquivo fora do outbox.
+  - [ ] O arquivo de compensação gerado fica protegido (permissão de pasta, cifra em repouso, apagado depois do envio e
+        da confirmação).
+- Depende de SEC-10 (dados do cartão protegidos desde o terminal) e do HSM de produção.
+
 ---
 
 ## Épico 4: Mensageria / Outbox
@@ -452,6 +468,17 @@ Detalhes e evidências de cada item em `docs/AVALIACAO_BANCO_DADOS.md`.
 ### DB-18 · Datas sem fuso · P2 · M
 - **O que fazer:** migrar para `timestamptz`.
 
+### DB-19 · Lojista sem MCC · P1 · P
+- **Problema (08/12/2026, layout Base II):** o MCC (Merchant Category Code) vai no TC 05 da compensação (posições
+  133-136), define o intercâmbio e é usado pela bandeira em regras e disputas. `core.merchant` não tem MCC: o
+  interchange usa um valor de configuração (`orionpay.interchange.visa.baseii.default-mcc`) para todos os lojistas.
+- **O que fazer:** coluna `mcc` (4 dígitos) em `core.merchant` por migration, obrigatória no cadastro (onboarding e
+  portal), validada contra a lista de MCCs; o interchange lê do lojista e só cai no padrão se faltar (com alerta).
+  Lojistas existentes recebem o MCC certo antes de ligar a rede real.
+- **Critérios de aceite:**
+  - [ ] Migration com `core.merchant.mcc` e checagem de formato; cadastro exige o MCC.
+  - [ ] Teste: a compensação leva o MCC de cada lojista; lojista sem MCC sai com o padrão e gera alerta.
+
 ---
 
 ## Épico 8: Simulação fiel da VisaNet
@@ -541,6 +568,24 @@ A OrionPay não se conecta à Visa real nesta fase: tudo é testado contra o `ga
 - **Critérios de aceite:**
   - [ ] Relatório por caso (aprovado / falhou / pendente de fidelidade), versionado junto da matriz.
 
+### SIM-15 · Especificação oficial do Base II e certificação com a Visa · P0 (antes da rede real) · G
+- **Problema:** o layout da compensação e da liquidação (`gateway-visa/tools/base2/LAYOUT.md`) segue a estrutura
+  pública do Base II, mas as posições vêm de fontes abertas (marcadas **[confirmar]**) e alguns registros só existem
+  para a simulação (marcados **[simulação]**: TCR 1 com parcelas/produto/RRN, TC 50 por venda). A especificação oficial
+  (*Base II Clearing Interchange Formats*, relatórios VSS) é confidencial e só é entregue a membros credenciados. Sem
+  ela e sem a certificação, a Visa não aceita os arquivos da OrionPay.
+- **O que fazer:**
+  - credenciamento da OrionPay como adquirente na Visa (comercial/regulatório) para receber a especificação;
+  - conferir cada campo `[confirmar]` e trocar os registros `[simulação]` pelos oficiais (parcelado nacional, retorno de
+    liquidação e conciliação por venda), nos dois lados (interchange e simulador) e na matriz de fidelidade;
+  - ARN, BIN da adquirente e Business ID reais (hoje simulados por configuração);
+  - passar pelos testes de certificação de compensação da Visa (arquivos de teste, rejeições, reapresentação).
+- **Critérios de aceite:**
+  - [ ] LAYOUT.md sem nenhuma marca `[confirmar]` nem `[simulação]` no que vai para a rede.
+  - [ ] Arquivos de teste aceitos no ambiente de certificação da Visa.
+  - [ ] Roteiro de certificação (SIM-13) com os casos de compensação e liquidação passando.
+- Depende de SEC-11 (número completo da conta) e DB-19 (MCC por lojista).
+
 ---
 
 ## Ordem sugerida (sprints)
@@ -554,3 +599,4 @@ A OrionPay não se conecta à Visa real nesta fase: tudo é testado contra o `ga
 | **4: Saúde do código** | ARQ-01, ARQ-02, ARQ-03, ARQ-06, BLD-04 |
 | **Saque real (antes de dinheiro de verdade)** | SEC-09 (destino fixo), depois FIN-20 (PIX real) |
 | **Simulação fiel da VisaNet** | SIM-13 (roteiro, cresce junto), SIM-14 (PIN), SIM-01 e SIM-02, SIM-03, SIM-04, depois SIM-05 a SIM-12 |
+| **Antes da rede real (Visa)** | DB-19 (MCC), SEC-10 e SEC-11 (cartão protegido e PAN para a compensação), depois SIM-15 (Base II oficial e certificação) |
