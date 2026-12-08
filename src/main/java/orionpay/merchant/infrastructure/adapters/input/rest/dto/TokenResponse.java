@@ -9,7 +9,9 @@ public record TokenResponse(
         long accessTokenExpiresInSeconds,
         long refreshTokenExpiresInSeconds,
         String role,
-        UUID merchantId
+        UUID merchantId,
+        /** Razão social do lojista: o portal e o app mostram quem está logado. Null se o cadastro não for achado. */
+        String merchantName
 ) {
 }
 

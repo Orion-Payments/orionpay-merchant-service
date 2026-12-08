@@ -123,6 +123,8 @@ public interface JpaSettlementEntryRepository extends JpaRepository<SettlementEn
             -- Uso de BETWEEN com cast explícito para evitar problemas de tipo
             AND se.expected_settlement_date BETWEEN CAST(:startDate AS TIMESTAMP) AND (CAST(:endDate AS TIMESTAMP) + INTERVAL '1 day' - INTERVAL '1 second')
             AND (:status IS NULL OR se.status::text = :status)
+            -- Parcela cancelada por estorno (FIN-17) não entra nos totais da agenda, salvo quando filtrada
+            AND (:status IS NOT NULL OR se.status <> 'CANCELLED')
             GROUP BY 1
             ORDER BY 1 ASC
             """, nativeQuery = true)

@@ -9,5 +9,6 @@ public enum SettlementStatus {
     PAID,        // Pago efetivamente ao lojista
     DISPUTE,     // Em disputa (Chargeback)
     FAILED,      // Erro de processamento
-    PREPAID      // Liquidado antecipadamente
+    PREPAID,     // Liquidado antecipadamente
+    CANCELLED    // Cancelada: a venda foi estornada antes de a parcela ser paga (FIN-17)
 }

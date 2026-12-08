@@ -108,6 +108,49 @@ class AuthenticationServiceTest {
         verify(auditLogService).logLoginAttempt(eq("test@test.com"), eq("LOGIN_SUCCESS"), anyString(), eq("127.0.0.1"));
     }
 
+    // ---------------------------------------------------------------- nome do lojista na sessão (portal e app mostram quem está logado)
+
+    @Test
+    void login_ShouldReturnMerchantName_SoThePortalCanShowWhoIsLoggedIn() {
+        // Given: lojista "Atacado Orion LTDA" com credenciais válidas
+        stubSuccessfulLogin();
+        MerchantEntity merchant = new MerchantEntity();
+        merchant.setId(merchantId);
+        merchant.setLegalName("Atacado Orion LTDA");
+        when(merchantRepository.findById(merchantId)).thenReturn(Optional.of(merchant));
+
+        // When
+        TokenResponse response = service.login(new LoginRequest("test@test.com", "pass"), httpRequest);
+
+        // Then
+        assertThat(response.merchantName()).isEqualTo("Atacado Orion LTDA");
+        assertThat(response.merchantId()).isEqualTo(merchantId);
+    }
+
+    @Test
+    void login_ShouldStillSucceedWithoutName_WhenMerchantRecordIsMissing() {
+        // Given: usuário aponta para um lojista que não está no cadastro (o nome é só exibição, não pode barrar o login)
+        stubSuccessfulLogin();
+        when(merchantRepository.findById(merchantId)).thenReturn(Optional.empty());
+
+        // When
+        TokenResponse response = service.login(new LoginRequest("test@test.com", "pass"), httpRequest);
+
+        // Then
+        assertThat(response.accessToken()).isEqualTo("access-token");
+        assertThat(response.merchantName()).isNull();
+    }
+
+    private void stubSuccessfulLogin() {
+        when(httpRequest.getRemoteAddr()).thenReturn("127.0.0.1");
+        when(userDetailsService.loadUserByUsername("test@test.com")).thenReturn(authUser);
+        when(jwtService.generateAccessToken(authUser)).thenReturn("access-token");
+        when(jwtService.generateRefreshToken(authUser)).thenReturn("refresh-token");
+        when(jwtProperties.accessTokenExpirationMinutes()).thenReturn(60L);
+        when(jwtProperties.refreshTokenExpirationDays()).thenReturn(7L);
+        when(refreshTokenRepository.findByUserIdAndRevokedFalse(authUser.getUserId())).thenReturn(List.of());
+    }
+
     @Test
     void login_ShouldThrowBadCredentialsAndAudit_WhenFails() {
         LoginRequest request = new LoginRequest("test@test.com", "pass");

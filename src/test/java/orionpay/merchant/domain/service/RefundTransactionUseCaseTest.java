@@ -8,14 +8,15 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import orionpay.merchant.application.ports.output.AcquiringSwitchPort;
 import orionpay.merchant.domain.excepion.DomainException;
-import orionpay.merchant.domain.model.LedgerAccount;
 import orionpay.merchant.domain.model.Merchant;
+import orionpay.merchant.domain.model.Refund;
 import orionpay.merchant.domain.model.Transaction;
-import orionpay.merchant.domain.model.enums.EntryType;
+import orionpay.merchant.domain.model.TransactionSource;
+import orionpay.merchant.domain.model.enums.ProductType;
 import orionpay.merchant.domain.model.enums.TransactionStatus;
 import orionpay.merchant.infrastructure.adapters.input.rest.dto.RefundRequest;
+import orionpay.merchant.infrastructure.adapters.output.persistence.RefundAgendaRepository;
 import orionpay.merchant.infrastructure.adapters.output.persistence.reposittory.LedgerRepository;
-import orionpay.merchant.infrastructure.adapters.output.persistence.reposittory.TransactionRepository;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -25,111 +26,76 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.*;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
+/** FIN-17: regras do estorno que não dependem do banco (o fluxo com Postgres está no teste de integração). */
 @ExtendWith(MockitoExtension.class)
 class RefundTransactionUseCaseTest {
 
-    @Mock
-    private TransactionRepository transactionRepository;
-    @Mock
-    private LedgerRepository ledgerRepository;
-    @Mock
-    private AcquiringSwitchPort acquiringSwitch;
+    @Mock private LedgerRepository ledgerRepository;
+    @Mock private AcquiringSwitchPort acquiringSwitch;
+    @Mock private RefundAgendaRepository agenda;
+    @Mock private RefundLedgerService refundLedgerService;
 
-    @InjectMocks
-    private RefundTransactionUseCase useCase;
+    @InjectMocks private RefundTransactionUseCase useCase;
 
     private UUID merchantId;
-    private UUID transactionId;
-    private Transaction transaction;
+    private Transaction sale;
 
     @BeforeEach
     void setUp() {
         merchantId = UUID.randomUUID();
-        transactionId = UUID.randomUUID();
-
-        Merchant merchant = Merchant.create(merchantId, "Empresa", "12345678901", "teste@empresa.com");
-        
-        transaction = new Transaction();
-        transaction.setId(transactionId);
-        transaction.setMerchant(merchant);
-        transaction.setAmount(new BigDecimal("100.00"));
-        transaction.setStatus(TransactionStatus.APPROVED);
-        transaction.setCreatedAt(LocalDateTime.now());
+        sale = new Transaction();
+        sale.setId(UUID.randomUUID());
+        sale.setMerchant(Merchant.create(merchantId, "Loja", "12345678000199", "l@t.com"));
+        sale.setAmount(new BigDecimal("150.00"));
+        sale.setProductType(ProductType.CREDIT_A_VISTA);
+        sale.setStatus(TransactionStatus.APPROVED);
+        sale.setCreatedAt(LocalDateTime.now());
+        sale.setNsu("004060");
+        sale.setSource(new TransactionSource("POS-ATACADO-01", "v1", "CHIP"));
+        when(refundLedgerService.loadSale(merchantId, sale.getId())).thenReturn(Optional.of(sale));
     }
 
     @Test
-    void execute_ShouldThrowUnsupportedOperation_WhenValid() {
-        RefundRequest request = new RefundRequest(transactionId, "Motivo do cliente");
-
-        when(transactionRepository.findById(transactionId)).thenReturn(Optional.of(transaction));
-        when(ledgerRepository.findRealAvailableBalance(merchantId)).thenReturn(new BigDecimal("200.00"));
-
-        assertThrows(UnsupportedOperationException.class, () -> useCase.execute(merchantId, request));
+    void reversedSale_isRejectedWithoutCallingTheNetwork() {
+        sale.setStatus(TransactionStatus.REVERSED);
+        DomainException ex = assertThrows(DomainException.class, () -> useCase.execute(merchantId, request()));
+        assertThat(ex.getCode()).isEqualTo("ALREADY_REVERSED");
+        verify(acquiringSwitch, never()).refundTransaction(any());
     }
 
     @Test
-    void execute_ShouldThrowDomainException_WhenTransactionNotFound() {
-        RefundRequest request = new RefundRequest(transactionId, "Motivo do cliente");
-        when(transactionRepository.findById(transactionId)).thenReturn(Optional.empty());
-
-        DomainException ex = assertThrows(DomainException.class, () -> useCase.execute(merchantId, request));
-        assertThat(ex.getMessage()).isEqualTo("Transação original não encontrada.");
+    void declinedSale_cannotBeRefunded() {
+        sale.setStatus(TransactionStatus.DECLINED);
+        DomainException ex = assertThrows(DomainException.class, () -> useCase.execute(merchantId, request()));
+        assertThat(ex.getCode()).isEqualTo("REFUND_NOT_ALLOWED");
+        verify(acquiringSwitch, never()).refundTransaction(any());
     }
 
     @Test
-    void execute_ShouldThrowDomainException_WhenNotApproved() {
-        transaction.setStatus(TransactionStatus.DECLINED);
-        RefundRequest request = new RefundRequest(transactionId, "Motivo do cliente");
-        when(transactionRepository.findById(transactionId)).thenReturn(Optional.of(transaction));
-
-        DomainException ex = assertThrows(DomainException.class, () -> useCase.execute(merchantId, request));
-        assertThat(ex.getMessage()).contains("Apenas transações APROVADAS podem ser estornadas.");
+    void saleOlderThan90Days_cannotBeRefunded() {
+        sale.setCreatedAt(LocalDateTime.now().minusDays(91));
+        DomainException ex = assertThrows(DomainException.class, () -> useCase.execute(merchantId, request()));
+        assertThat(ex.getCode()).isEqualTo("REFUND_WINDOW_EXPIRED");
     }
 
     @Test
-    void execute_ShouldThrowDomainException_WhenInsufficientBalance() {
-        RefundRequest request = new RefundRequest(transactionId, "Motivo do cliente");
-        when(transactionRepository.findById(transactionId)).thenReturn(Optional.of(transaction));
-        when(ledgerRepository.findRealAvailableBalance(merchantId)).thenReturn(new BigDecimal("50.00")); // Less than 100
+    void networkDecline_isReportedAndNothingIsWritten() {
+        when(agenda.sentToClearing(sale.getId())).thenReturn(false);
+        when(agenda.receivedFromSale(merchantId, sale.getId())).thenReturn(BigDecimal.ZERO);
+        when(acquiringSwitch.refundTransaction(any())).thenReturn(Optional.of(
+                Refund.Result.builder().responseCode("05").description("recusado").build()));
 
-        DomainException ex = assertThrows(DomainException.class, () -> useCase.execute(merchantId, request));
-        assertThat(ex.getMessage()).isEqualTo("Saldo insuficiente para realizar o estorno.");
+        DomainException ex = assertThrows(DomainException.class, () -> useCase.execute(merchantId, request()));
+
+        assertThat(ex.getMessage()).contains("recusou o estorno (código 05)");
+        verify(refundLedgerService, never()).apply(any(), any(), any(), any());
     }
 
-    @Test
-    void execute_ShouldThrowDomainException_WhenWrongMerchant() {
-        RefundRequest request = new RefundRequest(transactionId, "Motivo do cliente");
-        when(transactionRepository.findById(transactionId)).thenReturn(Optional.of(transaction));
-
-        DomainException ex = assertThrows(DomainException.class, () -> useCase.execute(UUID.randomUUID(), request));
-        assertThat(ex.getMessage()).isEqualTo("Acesso negado: Transação não pertence a este lojista.");
-    }
-
-    @Test
-    void reserveRefundBalance_ShouldReserveAndSave() {
-        LedgerAccount account = LedgerAccount.create(UUID.randomUUID(), merchantId, "123", new BigDecimal("500.00"));
-
-        when(ledgerRepository.findByMerchantId(merchantId)).thenReturn(Optional.of(account));
-
-        useCase.reserveRefundBalance(transaction);
-
-        verify(ledgerRepository).saveAccount(account);
-        verify(ledgerRepository).saveEntry(eq(account), eq(new BigDecimal("100.00")), eq(EntryType.REFUND_HOLD), anyString(), eq(transactionId), any());
-    }
-
-    @Test
-    void confirmRefund_ShouldUpdateStatusAndSave() {
-        LedgerAccount account = LedgerAccount.create(UUID.randomUUID(), merchantId, "123", BigDecimal.ZERO);
-
-        when(ledgerRepository.findByMerchantId(merchantId)).thenReturn(Optional.of(account));
-
-        useCase.confirmRefund(transaction, "Motivo");
-
-        assertThat(transaction.getStatus()).isEqualTo(TransactionStatus.REVERSED);
-        verify(transactionRepository).save(transaction);
-        verify(ledgerRepository).saveEntry(eq(account), eq(new BigDecimal("100.00")), eq(EntryType.REFUND_DEBIT), anyString(), eq(transactionId), any());
+    private RefundRequest request() {
+        return new RefundRequest(sale.getId(), "Compra não reconhecida");
     }
 }

@@ -16,6 +16,7 @@ import orionpay.merchant.infrastructure.adapters.input.rest.dto.MerchantRegistra
 import orionpay.merchant.infrastructure.adapters.input.rest.dto.RefreshTokenRequest;
 import orionpay.merchant.infrastructure.adapters.input.rest.dto.TokenResponse;
 
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 @Slf4j
@@ -50,11 +51,13 @@ public class AuthController {
         }
 
         log.info("Usuário autenticado acessando /me: {}", user.getUsername());
-        return ResponseEntity.ok(Map.of(
-                "username", user.getUsername(),
-                "role", user.getRole().name(),
-                "merchantId", user.getMerchantId(),
-                "authorities", user.getAuthorities()
-        ));
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("username", user.getUsername());
+        body.put("role", user.getRole().name());
+        body.put("merchantId", user.getMerchantId());
+        // Quem está logado, para o portal e o app (null se o cadastro do lojista não for achado)
+        body.put("merchantName", authenticationService.merchantNameOf(user.getMerchantId()));
+        body.put("authorities", user.getAuthorities());
+        return ResponseEntity.ok(body);
     }
 }
