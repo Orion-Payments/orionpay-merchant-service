@@ -7,7 +7,7 @@
 1. **Preparação:** N lojistas (o de teste, `contato@orionpay.com.br`, e os `ACTIVE` do cadastro) com usuário, conta no razão, taxa de débito e M terminais `E2E-<lojista>-<n>`; cartões no simulador por perfil (normal, saldo baixo, "não honrar", fraude), faixa `43508799000000xx`, com o `daily_spent` zerado.
 2. **Vendas** pela API do merchant-service, por terminal, com produto, valor e cartão sorteados (semente fixa).
 3. **Compensação:** `POST /jobs/launch/outgoing-clearing` no interchange.
-4. **Visa:** `gateway-visa/tools/base2/liquidacao.py` devolve o TC 50 na pasta de entrada do interchange, com divergências injetadas (1 venda omitida, 1 com valor alterado, 1 RRN desconhecido, por padrão).
+4. **Visa:** `gateway-visa/tools/base2/liquidacao.py` devolve o TC 50 na pasta de entrada do interchange, com divergências injetadas (1 venda omitida, 1 com valor alterado, 1 RRN desconhecido, por padrão). O roteiro passa `--dias-liquidacao 1`: sem ele a Visa simulada segue o prazo real (débito no dia, crédito em 27 dias corridos) e agenda os arquivos de crédito.
 5. **Conciliação:** espera o interchange processar o arquivo.
 6. **Passagem do tempo:** a 1ª parcela das vendas do teste passa a vencer agora (`UPDATE` em `ops.settlement_entry`, só destas vendas).
 7. **Liberação:** espera o settlement-service pagar (job a cada minuto) e mais um ciclo, para confirmar que as divergentes continuam paradas.

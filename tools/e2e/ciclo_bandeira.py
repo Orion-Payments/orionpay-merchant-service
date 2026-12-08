@@ -244,8 +244,11 @@ def compensar() -> Path:
 def liquidar_visa(compensacao: Path, divergencias: list[str]) -> Path:
     etapa(f"4. Visa devolve a liquidação (divergências: {' '.join(divergencias) or 'nenhuma'})")
     entrada = INTERCHANGE_DIR / "data" / "inbox"
+    # --dias-liquidacao 1: a Visa simulada segue o prazo real (crédito em 27 dias); o roteiro não pode esperar,
+    # então pede tudo num arquivo só, liquidado amanhã.
     r = subprocess.run([sys.executable, "-I", str(GATEWAY_VISA_DIR / "tools" / "base2" / "liquidacao.py"),
-                        str(compensacao), str(entrada), *divergencias], capture_output=True, text=True)
+                        str(compensacao), str(entrada), "--dias-liquidacao", "1", *divergencias],
+                       capture_output=True, text=True)
     print("  " + (r.stdout.strip() or r.stderr.strip()))
     if r.returncode != 0:
         raise SystemExit("simulador de liquidação falhou")
