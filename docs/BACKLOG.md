@@ -253,13 +253,16 @@ Levantamento de 05/12/2026: a venda ia até a agenda e o saque, mas o lado da ba
 - **Problema (08/12/2026, layout Base II):** o TC 05 do Base II leva o número completo da conta (posições 5-20) e o emissor
   casa a venda por ele. A OrionPay não guarda o PAN em lugar nenhum (só BIN e 4 últimos, bom para o escopo PCI), então o
   interchange manda a conta **mascarada** (BIN + zeros + 4 últimos). Funciona com o simulador, que acha a venda pelo
-  ARN; a rede real recusaria o arquivo.
+  ARN. O sistema de compensação certificado usado como referência do layout (08/12/2026) também apresenta a conta
+  mascarada, então pode haver arranjo em que a Visa aceita; isso precisa ser confirmado na certificação (SIM-15) antes
+  de decidir guardar o PAN.
 - **O que fazer:** decidir entre guardar o PAN cifrado (chave do HSM, DUKPT/chave de dados, nunca em claro em log, banco
   ou memória além do necessário) ou um token de rede/cofre que o interchange troque pelo PAN só na hora de gerar a
   compensação. O switch é quem vê o PAN na autorização: é ele (ou um cofre separado) que guarda, não o
   merchant-service. Registrar a decisão em ADR, com o impacto no escopo PCI DSS.
 - **Critérios de aceite:**
-  - [ ] ADR com a decisão (cofre/token × PAN cifrado) e o escopo PCI resultante.
+  - [ ] Confirmar com a Visa se a conta mascarada é aceita no arranjo da OrionPay (se for, este item vira só o ADR).
+  - [ ] ADR com a decisão (cofre/token × PAN cifrado × conta mascarada) e o escopo PCI resultante.
   - [ ] Compensação com o número completo da conta; nenhum PAN em claro em log, banco ou arquivo fora do outbox.
   - [ ] O arquivo de compensação gerado fica protegido (permissão de pasta, cifra em repouso, apagado depois do envio e
         da confirmação).
@@ -548,6 +551,9 @@ A OrionPay não se conecta à Visa real nesta fase: tudo é testado contra o `ga
 ### SIM-11 · Parcelado lojista com repasse por parcela · P2 · G
 - **Problema (matriz 4.6):** a Visa simulada liquida a venda inteira de uma vez (simplificação da ADR 0004).
 - **O que fazer:** campos nacionais do parcelamento na autorização; a liquidação repassa cada parcela no vencimento; o portão do settlement passa a ser por parcela.
+- **Referência (08/12/2026):** no sistema certificado usado para o layout, cada parcela do parcelado lojista é uma
+  apresentação própria (TC 05 no mês da parcela, com o valor da parcela, TCR 2 BRA com *parcela + 10* e `99000` +
+  parcelas, ARN por parcela). Hoje a OrionPay apresenta a venda inteira como 1ª parcela (`gateway-visa/tools/base2/LAYOUT.md`).
 - **Critérios de aceite:**
   - [ ] Teste: venda em 3x gera três liquidações, uma por vencimento, e cada parcela só é paga depois da sua.
 
@@ -569,16 +575,20 @@ A OrionPay não se conecta à Visa real nesta fase: tudo é testado contra o `ga
   - [ ] Relatório por caso (aprovado / falhou / pendente de fidelidade), versionado junto da matriz.
 
 ### SIM-15 · Especificação oficial do Base II e certificação com a Visa · P0 (antes da rede real) · G
-- **Problema:** o layout da compensação e da liquidação (`gateway-visa/tools/base2/LAYOUT.md`) segue a estrutura
-  pública do Base II, mas as posições vêm de fontes abertas (marcadas **[confirmar]**) e alguns registros só existem
-  para a simulação (marcados **[simulação]**: TCR 1 com parcelas/produto/RRN, TC 50 por venda). A especificação oficial
-  (*Base II Clearing Interchange Formats*, relatórios VSS) é confidencial e só é entregue a membros credenciados. Sem
-  ela e sem a certificação, a Visa não aceita os arquivos da OrionPay.
+- **Problema:** o layout da compensação e da liquidação está em `gateway-visa/tools/base2/LAYOUT.md`. Em 08/12/2026
+  as posições foram conferidas com o código de um sistema de compensação Visa certificado no Brasil (TC 90, TC 05 com
+  TCR 0, 1, 2 BRA e 5, TC 91/92, cabeçalho do TC 46, ARN, parcelado nacional) e o interchange e o simulador passaram
+  a usá-las. Sobram valores **[confirmar]** (test option e security code do cabeçalho, grupo/subgrupo e serviço do
+  VSS-110, portador com senha) e registros **[simulação]** (TC 50 por venda e valores do TC 46 na liquidação; parcelado
+  apresentado de uma vez). A especificação oficial (*Base II Clearing Interchange Formats*, relatórios VSS) é
+  confidencial e só é entregue a membros credenciados; sem a certificação a Visa não aceita os arquivos da OrionPay.
 - **O que fazer:**
   - credenciamento da OrionPay como adquirente na Visa (comercial/regulatório) para receber a especificação;
   - conferir cada campo `[confirmar]` e trocar os registros `[simulação]` pelos oficiais (parcelado nacional, retorno de
     liquidação e conciliação por venda), nos dois lados (interchange e simulador) e na matriz de fidelidade;
   - ARN, BIN da adquirente e Business ID reais (hoje simulados por configuração);
+  - TCR 7 (dados do chip: criptograma, ATC, TVR...) nas vendas com chip e aproximação, que o sistema de referência
+    manda e a OrionPay ainda não guarda; Transaction Identifier (TID) da autorização no TCR 5 (SIM-05);
   - passar pelos testes de certificação de compensação da Visa (arquivos de teste, rejeições, reapresentação).
 - **Critérios de aceite:**
   - [ ] LAYOUT.md sem nenhuma marca `[confirmar]` nem `[simulação]` no que vai para a rede.
