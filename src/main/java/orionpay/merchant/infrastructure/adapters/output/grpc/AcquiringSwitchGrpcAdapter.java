@@ -3,6 +3,8 @@ package orionpay.merchant.infrastructure.adapters.output.grpc;
 import com.orionpay.merchant.grpc.acquirerswitch.v1.AcquiringSwitchServiceGrpc;
 import com.orionpay.merchant.grpc.acquirerswitch.v1.AuthorizeRequest;
 import com.orionpay.merchant.grpc.acquirerswitch.v1.AuthorizeResponse;
+import com.orionpay.merchant.grpc.acquirerswitch.v1.RefundRequest;
+import com.orionpay.merchant.grpc.acquirerswitch.v1.RefundResponse;
 import io.grpc.StatusRuntimeException;
 import lombok.extern.slf4j.Slf4j;
 import net.devh.boot.grpc.client.inject.GrpcClient;
@@ -46,9 +48,39 @@ public class AcquiringSwitchGrpcAdapter implements AcquiringSwitchPort {
     }
 
     @Override
-    public Optional<Refund.Result> refundTransaction(Refund.Request domainRequest) {
-        log.warn("A função de estorno (refund) não está implementada no contrato gRPC atual.");
-        throw new UnsupportedOperationException("Refund functionality is not implemented in the current gRPC contract.");
+    public Optional<Refund.Result> refundTransaction(Refund.Request r) {
+        RefundRequest grpcRequest = RefundRequest.newBuilder()
+                .setId(r.getOriginalTransactionId().toString())
+                .setMerchantId(r.getMerchantId().toString())
+                .setTerminalId(nullToEmpty(r.getTerminalSerialNumber()))
+                .setAmount(r.getAmount().setScale(2, java.math.RoundingMode.UNNECESSARY).toPlainString())
+                .setCurrencyCode(986)
+                .setOriginalNsuAcquirer(nullToEmpty(r.getOriginalNsu()))
+                .setOriginalRrn(nullToEmpty(r.getOriginalRrn()))
+                .setOriginalAuthorizationCode(nullToEmpty(r.getOriginalAuthorizationCode()))
+                .setReason(nullToEmpty(r.getReason()))
+                .build();
+        try {
+            log.info("Enviando estorno ao switch: venda={} terminal={} valor={} nsu={}",
+                    grpcRequest.getId(), grpcRequest.getTerminalId(), grpcRequest.getAmount(), grpcRequest.getOriginalNsuAcquirer());
+            RefundResponse response = blockingStub
+                    .withDeadlineAfter(20, TimeUnit.SECONDS)
+                    .refundTransaction(grpcRequest);
+            return Optional.of(Refund.Result.builder()
+                    .responseCode(response.getStatusCode())
+                    .description(response.getDescription())
+                    .nsuAcquirer(response.getNsuAcquirer())
+                    .refundId(response.getTransactionId())
+                    .build());
+        } catch (StatusRuntimeException e) {
+            // Sem resposta do switch: o estorno não está confirmado. Repetir é seguro (a rede não devolve duas vezes).
+            log.error("gRPC error during refund: {}", e.getStatus(), e);
+            return Optional.empty();
+        }
+    }
+
+    private static String nullToEmpty(String s) {
+        return s == null ? "" : s;
     }
 
     private AuthorizeRequest toGrpcRequest(Authorization.Request r) {

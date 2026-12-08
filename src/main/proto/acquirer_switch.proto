@@ -9,6 +9,8 @@ option java_multiple_files = true;
 service AcquiringSwitchService {
   // O método de autorização que o cliente Java chama
   rpc AuthorizeTransaction(AuthorizeRequest) returns (AuthorizeResponse);
+  // Estorno da venda (FIN-17): o switch envia 0400 com os dados da venda original (DE 90) e devolve o 0410
+  rpc RefundTransaction(RefundRequest) returns (RefundResponse);
 }
 
 // A mensagem de requisição, baseada no log do cliente Java
@@ -34,4 +36,24 @@ message AuthorizeResponse {
   string nsu_acquirer = 4; // NSU da adquirente (até 12 caracteres)
   string nsu_brand = 5;    // NSU da bandeira (até 12 caracteres)
   string authorization_code = 6; // Código de autorização do emissor
+}
+
+// Estorno de uma venda aprovada. O merchant-service não guarda o PAN: a rede acha a venda pelos dados originais.
+message RefundRequest {
+  string id = 1;                          // id da venda no merchant-service
+  string merchant_id = 2;
+  string terminal_id = 3;                 // terminal da venda (DE 41)
+  string amount = 4;                      // valor da venda, ex.: "258.40" (estorno total)
+  int32 currency_code = 5;                // 986 = BRL
+  string original_nsu_acquirer = 6;       // STAN da venda (DE 11 do 0200), vai no DE 90
+  string original_rrn = 7;                // RRN da venda (DE 37), quando houver
+  string original_authorization_code = 8; // código de autorização da venda (DE 38)
+  string reason = 9;                      // motivo informado pelo lojista
+}
+
+message RefundResponse {
+  string transaction_id = 1;  // id do estorno no switch
+  string status_code = 2;     // "00" estornado; "25" venda não encontrada na rede; "91" sem resposta da rede
+  string description = 3;
+  string nsu_acquirer = 4;    // STAN do próprio estorno (DE 11 do 0400)
 }

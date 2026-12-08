@@ -13,6 +13,7 @@ import orionpay.merchant.domain.service.AuthorizeTransactionUseCase;
 import orionpay.merchant.domain.service.GetTransactionExtratoUseCase;
 import orionpay.merchant.domain.service.RefundTransactionUseCase;
 import orionpay.merchant.infrastructure.adapters.input.rest.dto.RefundRequest;
+import orionpay.merchant.infrastructure.adapters.input.rest.dto.RefundResponse;
 import orionpay.merchant.infrastructure.adapters.input.rest.dto.TransactionExtratoResponse;
 import orionpay.merchant.infrastructure.adapters.input.rest.dto.TransactionRequest;
 import orionpay.merchant.infrastructure.adapters.input.rest.dto.TransactionResponse;
@@ -51,11 +52,11 @@ public class TransactionController {
     }
 
     @PostMapping("/refund")
-    public ResponseEntity<Void> requestRefund(
+    public ResponseEntity<RefundResponse> requestRefund(
             @Valid @RequestBody RefundRequest request
     ) {
+        // FIN-17: o estorno vai à rede (0400); só com o "00" dela a venda vira REVERSED e a agenda é ajustada
         UUID merchantId = securityContextService.getCurrentMerchantId();
-        refundUseCase.execute(merchantId, request);
-        return ResponseEntity.ok().build();
+        return ResponseEntity.ok(refundUseCase.execute(merchantId, request));
     }
 }
