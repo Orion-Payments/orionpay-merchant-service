@@ -39,3 +39,16 @@ Opções: `--omitir`, `--alterar-valor`, `--desconhecidas` (divergências da Vis
 - Estorno na rede (FIN-17) e chargeback (FIN-18).
 - Parcelas além da 1ª: a Visa liquida a venda inteira (simplificação da ADR 0004); as demais parcelas são pagas quando vencerem, pela mesma regra.
 - O SoftPOS (app Android): as vendas entram direto pela API do merchant-service.
+
+## Estorno (FIN-17)
+
+`estorno.py` faz uma venda de verdade (merchant-service → switch → simulador), estorna pelo endpoint do portal e confere
+cada camada: venda `REVERSED`, parcelas canceladas, `0400` no switch, venda marcada como estornada no emissor e o cartão
+devolvido uma vez só. Depois confere que o estorno repetido e o de venda já compensada são recusados.
+
+Precisa do gateway-visa (com `db/02_estorno_casado.sql` aplicado no `visanet-db`), do switch, do HSM e do
+merchant-service. Usa um cartão próprio do teste (`435087990000099x`, criado ou reposto com R$ 10.000).
+
+```bash
+PGPASSWORD=... E2E_EMAIL=lojista@... E2E_PASSWORD=... python -I tools/e2e/estorno.py --terminal POS-ATACADO-01
+```

@@ -183,9 +183,14 @@ Levantamento de 05/12/2026: a venda ia até a agenda e o saque, mas o lado da ba
 - **Critérios de aceite:**
   - [x] Teste: arquivo com N vendas gera TC50 com N liquidações, totais no trailer e intercâmbio calculado; divergências injetadas aparecem no TC50 (`tools/base2`, gateway-visa #5).
 
-### FIN-17 · Estorno não chega à rede · P2 · G
-- **Problema:** o `/refund` só altera o banco do merchant-service; o proto do switch só tem `AuthorizeTransaction`. O switch manda `0420` quando a rede cai, mas o `gateway-visa` só aceita `0400` e responde `06`.
+### FIN-17 · Estorno não chega à rede · P2 · G ✅ (até a compensação)
+- **Problema:** o `/refund` só altera o banco do merchant-service; o proto do switch só tem `AuthorizeTransaction`. O switch manda `0420` quando a rede cai, mas o `gateway-visa` só aceita `0400` e responde `06`. No portal (08/12/2026), o estorno respondia "Saldo insuficiente" e, com saldo, 500 "não implementado".
 - **O que fazer:** RPC de estorno no switch (ISO `0400`), chamada pelo `RefundTransactionUseCase`; `gateway-visa` aceitando `0420`.
+- **Critérios de aceite:**
+  - [x] `RefundTransaction` no `acquirer_switch.proto`; o switch manda `0400` com o DE 90 (MTI e STAN da venda), RRN, autorização, terminal e valor, sem PAN (orionpay-switch-adq `feat/estorno-0400`).
+  - [x] Só com o `00` da rede: venda `REVERSED`, parcelas não pagas `CANCELLED` (o settlement só paga `SCHEDULED`), o que já foi pago ou antecipado volta do saldo em partida dobrada (`REFUND_DEBIT` + `HOUSE_REFUND`). Recusa ou silêncio da rede não muda nada; repetir é seguro (`RefundTransactionUseCaseIntegrationTest`, Postgres real).
+  - [x] Ponta a ponta: venda real, estorno pelo endpoint do portal, cartão devolvido uma vez no emissor, `0400` no switch, estorno repetido e venda compensada recusados (`tools/e2e/estorno.py`, 13 checagens, 08/12/2026).
+  - [ ] Estorno depois da compensação (corte das 22h): hoje é recusado com mensagem clara. Na rede real vira crédito ao portador no arquivo seguinte (TC 06): ver SIM-09.
 
 ### FIN-18 · Sem fluxo de chargeback · P2 · G
 - **Problema:** `core.chargeback` e as tabelas `visa_dispute_*` existem, mas nenhum fluxo as usa.
@@ -253,6 +258,12 @@ Levantamento de 05/12/2026: a venda ia até a agenda e o saque, mas o lado da ba
 
 ## Épico 4: Mensageria / Outbox
 
+### SAF-01 · O SAF do switch não reenvia nada · P1 · M
+- **Problema (achado em 08/12/2026, FIN-17):** o `SafManager` do `orionpay-switch-adq` é um esqueleto: o worker só registra "SAF simulated send", não grava em disco, ignora a confirmação (`0430`) e nem é iniciado no `main.cpp`. O `0420` gerado quando uma venda dá timeout nunca sai do switch: se o emissor aprovou e debitou, a venda fica debitada no cartão e recusada no lojista.
+- **O que fazer:** worker que reenvia o `0420` com intervalo crescente até o `0430`; fila persistida (sobrevive a reinício); confirmação remove da fila; alerta depois de N tentativas. O simulador já responde `0430` e não devolve duas vezes.
+- **Critérios de aceite:**
+  - [ ] Teste: venda com resposta atrasada além do timeout → o `0420` chega ao simulador e a venda fica estornada no emissor; reiniciar o switch não perde o `0420` pendente.
+
 ### MSG-01 · Eventos FAILED nunca são reenviados · P1 · M
 - **O que fazer:** adicionar `attempts` e `next_attempt_at` à `outbox_event`, reenviar com backoff exponencial e marcar como `DEAD` após N tentativas, com alerta. Usar publisher confirms no RabbitMQ antes de marcar como `PROCESSED`.
 - **Critérios de aceite:**
@@ -318,11 +329,11 @@ Levantamento de 05/12/2026: a venda ia até a agenda e o saque, mas o lado da ba
 - **Critérios de aceite:**
   - [ ] Nenhum `jakarta.transaction.Transactional` nem `@Log4j2` no código.
 
-### ARQ-04 · Estorno desligado responde 500 · P2 · P
+### ARQ-04 · Estorno desligado responde 500 · P2 · P ✅
 - **O que fazer:** até o contrato gRPC suportar estorno, responder **501 Not Implemented** com uma mensagem clara (ou esconder o endpoint). Remover o código comentado; ele continua disponível no histórico do git. Abrir uma história separada para implementar o estorno de verdade.
 - **Critérios de aceite:**
-  - [ ] `POST /transactions/refund` → 501.
-  - [ ] Nenhum bloco comentado no use case.
+  - [x] ~~`POST /transactions/refund` → 501~~ Não precisou: o estorno foi implementado de verdade (FIN-17).
+  - [x] Nenhum bloco comentado no use case.
 
 ### ARQ-05 · Observabilidade configurada mas inativa · P2 · P
 - **O que fazer:** adicionar `spring-boot-starter-actuator` e `micrometer-registry-prometheus`. Proteger `/actuator/**` com a credencial de monitoramento e trocar `show-details: always` por `when-authorized`.
@@ -340,6 +351,11 @@ Levantamento de 05/12/2026: a venda ia até a agenda e o saque, mas o lado da ba
 - **O que fazer:** tratar `TransactionDeclinedException` antes do `catch` genérico, com log em nível INFO/WARN e sem stack trace.
 - **Critérios de aceite:**
   - [ ] Venda negada gera uma linha de log com o código de resposta, sem stack trace.
+
+### ARQ-09 · Switch mandava os campos depois do DE 41 deslocados · P1 · P ✅
+- **Problema (achado em 08/12/2026, ao levar o DE 90 no estorno):** o serializador do switch mandava o DE 41 com o id inteiro do terminal ("POS-ATACADO-01", 14 posições) num campo fixo de 8 e o DE 49 em BCD (2 bytes) quando o simulador lê ASCII (3). Tudo depois do 41 (49, 52, 90) chegava deslocado; nas vendas não aparecia porque o que importa vem antes do 41 e o simulador não verifica o PIN (SIM-06). Campo sem definição era marcado no bitmap e não ia na mensagem.
+- **Critérios de aceite:**
+  - [x] Campo fixo sai no tamanho do dicionário; DE 49 em ASCII; bitmap só com campos serializados (`test_reversal_wire`, primeiro teste do switch). Venda e estorno conferidos ponta a ponta.
 
 ### ARQ-08 · SoftPOS aponta para a porta errada · P2 · P
 - **Problema:** o `ApiConfig.kt` do SoftPOS fixa `API_HOST = "192.168.15.187"` e `API_PORT = "8080"`. O merchant-service roda na 8085; a 8080 local é do kafka-ui. Do jeito que está, o app não fala com a API, e por isso as vendas dos testes ponta a ponta entram direto pela API e não pelo app.
@@ -468,7 +484,9 @@ A OrionPay não se conecta à Visa real nesta fase: tudo é testado contra o `ga
 - **Problema (matriz 2.1, 2.2):** o simulador devolve saldo no `0400` só pelo PAN e valor; o `0420` recebe `06`, e o DE 90 nem existe no parser. O switch manda o `0420` só com o STAN. O estorno do merchant não chega ao switch (FIN-17, que este item cobre do lado da rede).
 - **O que fazer:** DE 90 (dados da venda original) no parser e no switch; o simulador casa o estorno com a venda original e desfaz a reserva ou o débito; `0420` com `0430` e reenvio até confirmação; RPC de estorno no switch chamado pelo `RefundTransactionUseCase`.
 - **Critérios de aceite:**
-  - [ ] Teste: venda aprovada e estornada devolve o disponível do cartão; estorno de venda inexistente é recusado; `0420` repetido não devolve duas vezes.
+  - [x] Teste: venda aprovada e estornada devolve o disponível do cartão; estorno de venda inexistente é recusado (`25`); estorno ou `0420` repetido não devolve duas vezes (gateway-visa `feat/estorno-casado-com-venda`: `test_reversal` e `tools/e2e/estorno.py`). O emissor acha a venda pelo DE 90 no próprio registro e devolve pelo PAN mascarado da venda.
+  - [ ] Reenvio do `0420` até confirmação: depende do SAF (SAF-01).
+  - Ainda simplificado: o simulador debita na autorização (`0200`, SIM-01), então o estorno devolve saldo em vez de liberar uma reserva.
 
 ### SIM-03 · Mensagem completa da venda e erro de formato · P1 · M
 - **Problema (matriz 1.2, 1.3, 1.5):** o switch manda só DE 2, 4, 11, 41, 49, 52; o gRPC do merchant não tem validade, modo de entrada, chip nem estabelecimento. O simulador não exige nenhum campo, e um campo fora do dicionário derruba a mensagem sem resposta (o switch só vê timeout). Validade (`54`) e tentativas de PIN (`75`) não existem.
