@@ -46,6 +46,7 @@ public class RegisterMerchantUseCase {
                 request.document(),
                 request.email()
         );
+        merchant.setMcc(request.mcc()); // DB-19
 
         // 3. Dados Auxiliares (Endereço e Conta para Saque)
         merchant.changeAddress(new Address(

@@ -23,6 +23,19 @@ message AuthorizeRequest {
   string pin_block_terminal = 6;
   string pan_masked = 7;
   string pan = 8;
+  // SIM-01: dados que a rede usa na autorização (0100). Mesmos números no switch (src/grpc/acquirer.proto).
+  string entry_mode = 9;          // modo de entrada no terminal: CONTACTLESS, CONTACTLESS_PIN, CHIP, CHIP_PIN, MAGSTRIPE, MANUAL
+  string card_expiry = 10;        // validade do cartão YYMM (DE 14)
+  string product_type = 11;       // DEBIT, CREDIT_A_VISTA ou CREDIT_PARCELADO (DE 3: conta débito ou crédito)
+  string mcc = 12;                // Merchant Category Code (DE 18)
+  string merchant_document = 13;  // CNPJ do lojista: Card Acceptor ID (DE 42)
+  string merchant_name = 14;      // nome do estabelecimento (DE 43)
+  string merchant_city = 15;      // cidade do estabelecimento (DE 43)
+  string emv_cryptogram = 16;     // chip: ARQC (tag 9F26), hex
+  string emv_atc = 17;            // chip: ATC (tag 9F36), hex
+  string emv_iad = 18;            // chip: Issuer Application Data (tag 9F10), hex
+  string emv_aip = 19;            // chip: Application Interchange Profile (tag 82), hex
+  int32 installments = 20;        // parcelas (1 à vista)
 }
 
 // Resposta da autorização.

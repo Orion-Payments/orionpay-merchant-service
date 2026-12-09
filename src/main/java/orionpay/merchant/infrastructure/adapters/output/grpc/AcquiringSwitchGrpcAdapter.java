@@ -8,6 +8,7 @@ import com.orionpay.merchant.grpc.acquirerswitch.v1.RefundResponse;
 import io.grpc.StatusRuntimeException;
 import lombok.extern.slf4j.Slf4j;
 import net.devh.boot.grpc.client.inject.GrpcClient;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import orionpay.merchant.application.ports.output.AcquiringSwitchPort;
 import orionpay.merchant.domain.model.Authorization;
@@ -24,6 +25,10 @@ public class AcquiringSwitchGrpcAdapter implements AcquiringSwitchPort {
 
     @GrpcClient("adquiring-switch-service")
     private AcquiringSwitchServiceGrpc.AcquiringSwitchServiceBlockingStub blockingStub;
+
+    /** DB-19: MCC de quem ainda não tem MCC no cadastro (mesmo padrão da compensação no interchange). */
+    @Value("${orionpay.authorization.default-mcc:5999}")
+    private String defaultMcc = "5999";
 
     @Override
     public Optional<Authorization.Result> authorizeTransaction(Authorization.Request domainRequest) {
@@ -125,6 +130,20 @@ public class AcquiringSwitchGrpcAdapter implements AcquiringSwitchPort {
         // Alterado para usar BigDecimal garantindo a escala de centavos (2 casas decimais)
         builder.setAmount(r.getAmount().setScale(2, java.math.RoundingMode.HALF_UP).toPlainString());
         builder.setCurrencyCode(r.getCurrencyCode());
+
+        // SIM-01: dados da autorização 0100 (modo de entrada, validade, conta, estabelecimento, chip)
+        builder.setEntryMode(nullToEmpty(r.getEntryMode()))
+                .setCardExpiry(nullToEmpty(r.getCardExpiry()))
+                .setProductType(nullToEmpty(r.getProductType()))
+                .setInstallments(Math.max(1, r.getInstallments()))
+                .setMcc(r.getMcc() == null || r.getMcc().isBlank() ? defaultMcc : r.getMcc())
+                .setMerchantDocument(nullToEmpty(r.getMerchantDocument()))
+                .setMerchantName(nullToEmpty(r.getMerchantName()))
+                .setMerchantCity(nullToEmpty(r.getMerchantCity()))
+                .setEmvCryptogram(nullToEmpty(r.getEmvCryptogram()))
+                .setEmvAtc(nullToEmpty(r.getEmvAtc()))
+                .setEmvIad(nullToEmpty(r.getEmvIad()))
+                .setEmvAip(nullToEmpty(r.getEmvAip()));
 
         return builder.build();
     }

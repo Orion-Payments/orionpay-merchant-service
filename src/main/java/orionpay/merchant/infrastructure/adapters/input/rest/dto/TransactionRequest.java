@@ -53,8 +53,23 @@ public record TransactionRequest(
         //@NotBlank(message = "O PIN Block é obrigatório")
         @Size(min = 16, max = 16, message = "O PIN Block deve ter exatamente 16 caracteres (formato Hex).") // <-- Validação de tamanho
         @Pattern(regexp = "^[0-9A-Fa-f]{16}$", message = "O PIN Block deve ser um valor hexadecimal de 16 caracteres.") // <-- Validação de formato Hex
-        String pinBlock
+        String pinBlock,
+
+        // Chip (EMV), lidos pelo terminal: vão no DE 55 da autorização junto com o criptograma e o ATC (SIM-01)
+        @Pattern(regexp = "^[0-9A-Fa-f]{0,64}$", message = "issuerApplicationData deve ser hexadecimal")
+        String issuerApplicationData,
+        @Pattern(regexp = "^[0-9A-Fa-f]{0,4}$", message = "aip deve ser hexadecimal (2 bytes)")
+        String aip
 ) {
+        /** Pedido sem os dados extras do chip (formato anterior ao SIM-01). */
+        public TransactionRequest(BigDecimal amount, ProductType productType, Integer installments, String terminalSn,
+                                  String externalReference, String entryMode, String cardBrand, String cardHolderName,
+                                  String cardNumber, String expirationDate, String cvv, String applicationCryptogram,
+                                  String atc, String pinBlock) {
+                this(amount, productType, installments, terminalSn, externalReference, entryMode, cardBrand,
+                        cardHolderName, cardNumber, expirationDate, cvv, applicationCryptogram, atc, pinBlock, null, null);
+        }
+
         /** SEC-06: o toString padrão do record imprimiria PAN, CVV e PIN block em log e em mensagem de exceção. */
         @Override
         public String toString() {

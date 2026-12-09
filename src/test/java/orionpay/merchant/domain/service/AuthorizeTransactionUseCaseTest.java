@@ -114,6 +114,56 @@ class AuthorizeTransactionUseCaseTest {
         verify(idempotencyService, times(1)).saveSuccess(eq(idempotencyKey), any(TransactionResponse.class));
     }
 
+    /** SIM-01 / DB-19: a autorização (0100) leva à rede o modo de entrada, a validade, o chip e o estabelecimento. */
+    @Test
+    void autorizacaoLevaARedeOsDadosDoCartaoDoChipEDoEstabelecimento() {
+        TransactionRequest request = new TransactionRequest(
+                BigDecimal.valueOf(100.00), ProductType.DEBIT, 1, "TERM1", "REF123", "CONTACTLESS_PIN", "VISA",
+                "JOHN DOE", "1234567812345678", "2912", null, "A1B2C3D4E5F60718", "0042",
+                "0123456789ABCDEF", "06010A03A00000", "3900");
+        Merchant merchant = Merchant.create(merchantId, "Atacado Orion LTDA", "12345678000195", "a@orion.com");
+        merchant.setMcc("5411");
+        merchant.changeAddress(new orionpay.merchant.domain.model.Address(
+                "Rua A", "1", null, "Centro", "São Paulo", "SP", "01310100"));
+        MerchantPricing pricing = new MerchantPricing();
+        pricing.setMdrPercentage(BigDecimal.valueOf(1.5));
+
+        when(terminalRepository.findBySerialNumber("TERM1")).thenReturn(Optional.of(activeTerminal("TERM1")));
+        when(idempotencyService.checkAndLock(idempotencyKey)).thenReturn(null);
+        when(merchantRepository.findById(merchantId)).thenReturn(Optional.of(merchant));
+        when(pricingRepository.findCurrentPricing(merchantId, ProductType.DEBIT)).thenReturn(Optional.of(pricing));
+        when(acquiringSwitch.authorizeTransaction(any(Authorization.Request.class))).thenReturn(Optional.of(
+                Authorization.Result.builder().responseCode("00").nsuAcquirer("1").authorizationCode("A1").build()));
+
+        useCase.execute(merchantId, request, idempotencyKey);
+
+        var captor = org.mockito.ArgumentCaptor.forClass(Authorization.Request.class);
+        verify(acquiringSwitch).authorizeTransaction(captor.capture());
+        Authorization.Request sent = captor.getValue();
+        assertThat(sent.getEntryMode()).isEqualTo("CONTACTLESS_PIN");
+        assertThat(sent.getCardExpiry()).isEqualTo("2912");
+        assertThat(sent.getProductType()).isEqualTo("DEBIT");
+        assertThat(sent.getMcc()).isEqualTo("5411");
+        assertThat(sent.getMerchantDocument()).isEqualTo("12345678000195");
+        assertThat(sent.getMerchantName()).isEqualTo("Atacado Orion LTDA");
+        assertThat(sent.getMerchantCity()).isEqualTo("São Paulo");
+        assertThat(sent.getEmvCryptogram()).isEqualTo("A1B2C3D4E5F60718");
+        assertThat(sent.getEmvAtc()).isEqualTo("0042");
+        assertThat(sent.getEmvIad()).isEqualTo("06010A03A00000");
+        assertThat(sent.getEmvAip()).isEqualTo("3900");
+    }
+
+    @Test
+    void mccDoLojistaTemQuatroDigitos() {
+        Merchant merchant = Merchant.create(merchantId, "Loja", "12345678000195", "a@b.com");
+        merchant.setMcc("5411");
+        assertThat(merchant.getMcc()).isEqualTo("5411");
+        merchant.setMcc(null); // lojista antigo: usa o padrão
+        assertThat(merchant.getMcc()).isNull();
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> merchant.setMcc("54A1"))
+                .isInstanceOf(orionpay.merchant.domain.excepion.DomainException.class);
+    }
+
     @Test
     void shouldThrowDomainException_WhenMerchantNotFound() {
         // Arrange

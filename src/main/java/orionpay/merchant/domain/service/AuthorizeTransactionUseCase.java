@@ -177,15 +177,29 @@ public class AuthorizeTransactionUseCase {
         // Garante que pinBlock nunca seja nulo
         String pinBlock = request.pinBlock() != null ? request.pinBlock() : "";
 
+        var merchant = transaction.getMerchant();
         return Authorization.Request.builder()
                 .id(transaction.getId())
-                .merchantId(transaction.getMerchant().getId())
+                .merchantId(merchant.getId())
                 .terminalId(request.terminalSn())
                 .amount(request.amount()) // Usando BigDecimal amount diretamente
                 .pinBlock(pinBlock)
                 .panMasked(panMasked)
                 .pan(request.cardNumber())
                 .cardHolderName(request.cardHolderName())
+                // SIM-01: o que a rede recebe na autorização (0100)
+                .entryMode(request.entryMode())
+                .cardExpiry(request.expirationDate())
+                .productType(request.productType() == null ? null : request.productType().name())
+                .installments(request.installments() == null ? 1 : request.installments())
+                .mcc(merchant.getMcc())
+                .merchantDocument(merchant.getDocument())
+                .merchantName(merchant.getLegalName())
+                .merchantCity(merchant.getBusinessAddress() == null ? null : merchant.getBusinessAddress().city())
+                .emvCryptogram(request.applicationCryptogram())
+                .emvAtc(request.atc())
+                .emvIad(request.issuerApplicationData())
+                .emvAip(request.aip())
                 .build();
     }
 }

@@ -24,6 +24,10 @@ public class MerchantEntity {
     @Column(name = "legal_name")
     private String legalName;
 
+    /** DB-19: Merchant Category Code (4 dígitos); nulo em lojista antigo (usa o MCC padrão). */
+    @Column(name = "mcc", length = 4)
+    private String mcc;
+
     private String email; // Adicionado para suportar o domínio, embora ausente no DDL original
 
     @Enumerated(EnumType.STRING)

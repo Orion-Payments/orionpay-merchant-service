@@ -26,6 +26,7 @@ public class Merchant {
     private List<Terminal> terminals = new ArrayList<>();
     private Address businessAddress;
     private LocalDateTime createdAt; // Renomeado de createAt para createdAt
+    private String mcc;
 
     // Factory Method para criação de novos Merchants (Regras de Negócio)
     public static Merchant create(
@@ -105,6 +106,17 @@ public class Merchant {
     public void updateBankAccount(BankAccount newAccount) {
         if (newAccount == null) throw new DomainException("Conta bancária inválida.");
         this.bankAccount = newAccount;
+    }
+
+    /**
+     * DB-19: MCC (Merchant Category Code, 4 dígitos) que vai na autorização (DE 18) e na compensação. Nulo só em
+     * lojista antigo, que usa o MCC padrão. Também é o setter do mapper de persistência.
+     */
+    public void setMcc(String mcc) {
+        if (mcc != null && !mcc.matches("\\d{4}")) {
+            throw new DomainException("MCC inválido: deve ter 4 dígitos.");
+        }
+        this.mcc = mcc;
     }
 
     private void validateDocument(String doc) {

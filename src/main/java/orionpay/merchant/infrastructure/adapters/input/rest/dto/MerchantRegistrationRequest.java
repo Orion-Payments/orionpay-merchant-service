@@ -65,5 +65,18 @@ public record MerchantRegistrationRequest(
         String accountDigit,
 
         @NotNull(message = "Tipo de conta (CHECKING/SAVINGS) é obrigatório")
-        AccountType accountType
-) {}
+        AccountType accountType,
+
+        // DB-19: MCC (4 dígitos). Opcional por enquanto: sem ele o lojista usa o MCC padrão da configuração.
+        @Pattern(regexp = "^\\d{4}$", message = "MCC deve ter 4 dígitos")
+        String mcc
+) {
+    /** Cadastro sem MCC (formato anterior ao DB-19). */
+    public MerchantRegistrationRequest(String name, String document, String email, String password, String zipCode,
+                                       String street, String number, String complement, String neighborhood,
+                                       String city, String state, String bankCode, String branch, String account,
+                                       String accountDigit, AccountType accountType) {
+        this(name, document, email, password, zipCode, street, number, complement, neighborhood, city, state,
+                bankCode, branch, account, accountDigit, accountType, null);
+    }
+}
