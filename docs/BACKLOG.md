@@ -479,8 +479,11 @@ Detalhes e evidências de cada item em `docs/AVALIACAO_BANCO_DADOS.md`.
   portal), validada contra a lista de MCCs; o interchange lê do lojista e só cai no padrão se faltar (com alerta).
   Lojistas existentes recebem o MCC certo antes de ligar a rede real.
 - **Critérios de aceite:**
-  - [ ] Migration com `core.merchant.mcc` e checagem de formato; cadastro exige o MCC.
-  - [ ] Teste: a compensação leva o MCC de cada lojista; lojista sem MCC sai com o padrão e gera alerta.
+  - [x] Migration com `core.merchant.mcc` e checagem de formato (V11, 08/12/2026); o cadastro aceita e valida o MCC.
+  - [ ] O cadastro **exige** o MCC (hoje opcional: o portal e o onboarding ainda não pedem) e os lojistas existentes
+        recebem o MCC certo.
+  - [x] Teste: a compensação leva o MCC de cada lojista; lojista sem MCC sai com o padrão e gera alerta
+        (interchange `ClearingSaleProcessorMccTest`, `CompensacaoJobTest`). O MCC também vai na autorização (DE 18).
 
 ---
 
@@ -492,7 +495,15 @@ A OrionPay não se conecta à Visa real nesta fase: tudo é testado contra o `ga
 - **Problema (matriz 1.1, 4.2):** o switch manda `0200` para toda venda e o simulador debita o cartão na autorização. Na VisaNet a venda com cartão é `0100`: o emissor só reserva o valor, e a cobrança acontece na compensação.
 - **O que fazer:** o switch manda `0100`; o simulador reserva (saldo disponível cai, débito não); a compensação (TC 05) efetiva o débito; reserva sem captura expira. Estorno antes da captura libera a reserva.
 - **Critérios de aceite:**
-  - [ ] Teste: venda aprovada reduz o disponível do cartão sem debitar; o débito acontece ao processar a compensação; reserva não capturada expira.
+  - [x] O switch manda `0100` com os campos que a Visa usa (DE 3, 7, 12, 13, 14, 18, 22 n4, 25, 42, 43 e 55 com o
+        TLV do chip); o simulador lê e responde `0110` (testes `test_authorization_wire` no switch e
+        `test_authorization_0100` no gateway-visa, cada um com os bytes exatos que o outro gera). 08/12/2026.
+  - [x] O emissor marca a autorização como reserva (`AUTHORIZED`); a apresentação na compensação a captura
+        (`CAPTURED`, com o ARN): batch Base II do visanet-admin-backend. Estorno de venda já capturada é recusado
+        com `12` (cabe crédito, TC 06). Conferido ao vivo: venda por aproximação com chip, compensação e captura.
+  - [ ] Saldo disponível e saldo contábil separados no cartão simulado (hoje o saldo único cai na autorização, como
+        disponível, e a captura só muda o status).
+  - [ ] Reserva não capturada expira (ex.: 7 dias) e devolve o disponível.
 
 ### SIM-02 · Estorno completo: 0400/0420 com os dados da venda original · P1 · G
 - **Problema (matriz 2.1, 2.2):** o simulador devolve saldo no `0400` só pelo PAN e valor; o `0420` recebe `06`, e o DE 90 nem existe no parser. O switch manda o `0420` só com o STAN. O estorno do merchant não chega ao switch (FIN-17, que este item cobre do lado da rede).
