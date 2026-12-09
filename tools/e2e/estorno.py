@@ -98,7 +98,7 @@ def main() -> int:
     check(saldo_cartao(pan) == antes, "valor devolvido ao cartão no emissor", falhas)
     estornada = psql("visanet-db", f"""
         SELECT reversed_at IS NOT NULL, reversal_stan FROM visa.visanet_network_log
-        WHERE mti = '0200' AND stan = '{nsu}' AND response_code = '00' ORDER BY id DESC LIMIT 1""")
+        WHERE mti IN ('0100', '0200') AND stan = '{nsu}' AND response_code = '00' ORDER BY id DESC LIMIT 1""")
     check(bool(estornada) and estornada[0][0] == "t", "venda marcada como estornada no emissor", falhas)
     check(one("orion_payments", f"SELECT count(*) FROM switch.transactions WHERE mti = '0400' AND nsu_adquirer = '{resp.get('networkNsu')}'") == "1",
           "0400 registrado no switch", falhas)
