@@ -585,6 +585,22 @@ A OrionPay não se conecta à Visa real nesta fase: tudo é testado contra o `ga
 - **Critérios de aceite:**
   - [ ] Relatório por caso (aprovado / falhou / pendente de fidelidade), versionado junto da matriz.
 
+### SIM-16 · Lojista conhecido pela Visa: cadastro AMMF (TC 50) e lojista em cada venda · P1 · M
+- **Problema (09/12/2026):** a Visa liquida com a adquirente, mas identifica o lojista em cada venda (DE 42/43, TC 05)
+  e exige o cadastro dele (AMMF) para intercâmbio, risco e disputas. O simulador não guardava o lojista: as vendas
+  `0200` antigas chegaram sem DE 42 e a liquidação só tinha a adquirente.
+- **Feito (11/12/2026):** lojista (CNPJ, nome, cidade) em cada liquidação do batch Base II, com resumo e filtro por
+  lojista no console; lojista, terminal, MCC e modo de entrada no monitor de tráfego. Cadastro AMMF: o interchange
+  manda o TC 50 de cada lojista novo ou alterado (21h ou `POST /jobs/launch/merchant-registration`), a Visa simulada
+  confere pelos 21 indicadores e responde ID (código AMMF) ou RJ (motivos), o interchange guarda a situação
+  (`visa_interchange.visa_merchant_registration`). A compensação marca a venda de lojista sem cadastro.
+  Conferido ao vivo: Atacado Orion cadastrado; os 6 lojistas de teste recusados (CNPJ inválido, sem endereço, sem MCC).
+- **Critérios de aceite:**
+  - [x] Teste dos dois lados com o mesmo arquivo AMMF (`AmmfLayoutTest` no interchange e no visanet-admin-backend).
+  - [x] Venda de lojista sem cadastro aparece no monitor da Visa simulada.
+  - [ ] Portal mostra ao lojista a situação do cadastro na bandeira (e o motivo da recusa).
+  - [ ] Lojistas de teste com CNPJ válido, endereço e MCC (hoje recusados, de propósito ou não).
+
 ### SIM-15 · Especificação oficial do Base II e certificação com a Visa · P0 (antes da rede real) · G
 - **Problema:** o layout da compensação e da liquidação está em `gateway-visa/tools/base2/LAYOUT.md`. Em 08/12/2026
   as posições foram conferidas com o código de um sistema de compensação Visa certificado no Brasil (TC 90, TC 05 com
